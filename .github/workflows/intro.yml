@@ -11,23 +11,32 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
           python3 - <<'PY'
-          import json, os, subprocess
+          import json, subprocess, os
           T = os.environ["TELEGRAM_BOT_TOKEN"]
-          def curl(method, *args):
-              p = subprocess.run(["curl", "-sS", "https://api.telegram.org/bot" + T + "/" + method, *args], capture_output=True, text=True)
-              try: return json.loads(p.stdout)
-              except Exception: return {"ok": False, "description": "bad rc=%s err=%s out=%s" % (p.returncode, p.stderr[:200].replace(T, "***"), p.stdout[:200].replace(T, "***"))}
-          print("files:", sorted(os.listdir(".")))
-          st = subprocess.run(["ls", "-l", "1-qr.png"], capture_output=True, text=True)
-          print("ls:", st.stdout.strip(), st.stderr.strip())
+          def tg(method, fields, filepart=None):
+              args = ["curl", "-sS", "https://api.telegram.org/bot" + T + "/" + method]
+              for k, v in fields:
+                  args += ["--form-string", k + "=" + v]
+              if filepart:
+                  args += ["-F", filepart]
+              p = subprocess.run(args, capture_output=True, text=True)
+              try:
+                  return json.loads(p.stdout)
+              except Exception:
+                  return {"ok": False, "description": "rc=%s err=%s out=%s" % (p.returncode, p.stderr[:200].replace(T, "***"), p.stdout[:200].replace(T, "***"))}
           raw = "https://raw.githubusercontent.com/elsafeercoffee-arch/abu-dahka-daily-episode/main/1-qr.png"
-          h = subprocess.run(["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code} %{content_type} %{size_download}", raw], capture_output=True, text=True)
-          print("raw:", h.stdout, h.stderr[:200])
           cap = "\u00a9 Copyright Sovereign_Master architect\n01102144466\nامسح الكود للاتصال"
-          r = curl("sendPhoto", "-F", "chat_id=@mros_official", "-F", "photo=" + raw, "-F", "caption=" + cap)
-          print("sendPhoto:", r.get("ok"), r.get("description"), "mid:", r.get("result", {}).get("message_id"))
+          base = [("chat_id", "@mros_official"), ("caption", cap)]
+          r = tg("sendPhoto", base + [("photo", raw)])
+          print("A url:", r.get("ok"), r.get("description"), r.get("result", {}).get("message_id"))
+          if not r.get("ok"):
+              r = tg("sendPhoto", base, filepart="photo=@1-qr.png")
+              print("B file:", r.get("ok"), r.get("description"), r.get("result", {}).get("message_id"))
           if r.get("ok"):
               mid = r["result"]["message_id"]
-              p = curl("pinChatMessage", "-d", "chat_id=@mros_official", "-d", "message_id=%s" % mid, "-d", "disable_notification=true")
+              p = tg("pinChatMessage", [("chat_id", "@mros_official"), ("message_id", str(mid)), ("disable_notification", "true")])
               print("pin:", p.get("ok"), p.get("description"))
+              print("POSTED_ID", mid)
+          else:
+              print("FAILED")
           PY
