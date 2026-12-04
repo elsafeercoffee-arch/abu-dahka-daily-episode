@@ -9,7 +9,7 @@ import jokeclip as jc
 STATE = "jokes_state.json"
 REGISTRY = jc.JOKE_REGISTRY
 POOL = "jokes_pool.txt"
-SLOTS = [(9, 30), (12, 30), (15, 30), (18, 30), (20, 30)]
+SLOTS = [(10, 0), (12, 30), (15, 30), (18, 30), (20, 30)]   # 10:00 draws on the fresh allowance
 WINDOW = 20          # minutes after a slot that still counts as that slot
 BLOCK_FROM = 20 * 60 + 45   # never post a joke 20:45-21:30 (the episode slot)
 LINE = "© Copyright Sovereign_Master architect 01102144466"
@@ -95,13 +95,19 @@ def main():
     os.makedirs(out, exist_ok=True)
     print("JOKE", joke, flush=True)
 
-    files, _ = jc.speak_jokes([joke], work)
-    model = open(os.path.join(work, "tts_model.txt")).read().strip()
     clip = os.path.join(out, "joke.mp4")
-    jc.render_clip(joke, files[0], clip, os.path.join(work, "c0"))
-    ok, why, info = jc.joke_gate(clip, joke, os.path.join(work, "c0", "joke.ass"), model,
-                                 registry_path=REGISTRY)
-    print("GATE", ok, why, info.get("match"), info.get("max_gap"), info.get("model"), flush=True)
+    for attempt in (1, 2):
+        files, _ = jc.speak_jokes([joke], work)
+        model = open(os.path.join(work, "tts_model.txt")).read().strip()
+        jc.render_clip(joke, files[0], clip, os.path.join(work, "c0"))
+        ok, why, info = jc.joke_gate(clip, joke, os.path.join(work, "c0", "joke.ass"), model,
+                                     registry_path=REGISTRY)
+        print("GATE", attempt, ok, why, info.get("match"), info.get("max_gap"),
+              info.get("model"), flush=True)
+        if ok or "الموديل" not in why or attempt == 2 or dry:
+            break
+        # the allowance may still be settling right at the reset: wait and try once more
+        time.sleep(90)
     if not ok:
         with open("joke_holds.log", "a", encoding="utf-8") as f:
             f.write("%s\t%s\t%s\n" % (time.strftime("%Y-%m-%d %H:%M"), why, joke[:80]))
