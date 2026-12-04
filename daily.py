@@ -2,7 +2,7 @@
 Privacy: the writer model only ever sees story.md and the poll vote COUNTS.
 Audience messages are never read, stored or sent to any model. Only messages
 from OWNER_ID in a private chat are looked at (for /stop /start /status)."""
-import json, os, re, sys, time, subprocess, urllib.request, urllib.error, urllib.parse, glob
+import hashlib, json, os, re, sys, time, subprocess, urllib.request, urllib.error, urllib.parse, glob
 import captions
 import geminivoice
 from datetime import datetime
@@ -304,6 +304,38 @@ def load_state():
 
 def save_state(s): json.dump(s, open("state.json", "w"), ensure_ascii=False, indent=1)
 
+SERIES = "series.json"
+
+def load_series(s):
+    """The chain: episode number, running storyline, characters, recurring bits, gaps.
+    If the file is missing it is rebuilt from story.md and state.json, so the chain never resets."""
+    try:
+        ser = json.load(open(SERIES, encoding="utf-8"))
+    except Exception:
+        ser = {"episode": s.get("episode", 0), "last_post_date": s.get("last_post_date"),
+               "storyline": "", "last_ending": "", "characters": [], "bits": [],
+               "episodes": [], "gaps": []}
+    ser["episode"] = max(int(ser.get("episode") or 0), int(s.get("episode") or 0))
+    if not ser.get("episodes"):
+        try:
+            txt = open("story.md", encoding="utf-8").read()
+            for m in re.finditer(r"^- حلقة (\d+) \((.+?)\): (.+)$", txt, re.M):
+                ser["episodes"].append({"n": int(m.group(1)), "title": m.group(2),
+                                        "summary": m.group(3).strip(), "date": None})
+        except Exception:
+            pass
+    return ser
+
+def save_series(ser): json.dump(ser, open(SERIES, "w"), ensure_ascii=False, indent=1)
+
+def continuity_block(ser):
+    eps = ser.get("episodes") or []
+    recent = "، ".join(e.get("title", "") for e in eps[-5:]) or "لسه الحلقة الأولى"
+    return {"last_ending": ser.get("last_ending") or "أول حلقة، ابدأ من الصفر",
+            "storyline": ser.get("storyline") or "لسه مفيش خط قصة، أول حلقة",
+            "bits": "، ".join(ser.get("bits") or []) or "لسه مفيش",
+            "recent": recent}
+
 def owner_commands(s):
     """Only private messages from the owner. Everything else is dropped unread."""
     try: ups = tg("getUpdates", offset=s["offset"], timeout=0, allowed_updates=["message"])
@@ -382,9 +414,17 @@ PROMPT = """أنت كاتب كوميديا مصري بلدي، بتكتب سيت
 
 الذاكرة:
 {memory}
+
+الاستمرارية (مهم جداً): الحلقة دي مكمّلة للي قبلها، مش حلقة جديدة منفصلة.
+- الحلقة اللي فاتت خلصت عند: {last_ending}
+- خط القصة الماشي: {storyline}
+- إفيهات وأدوات بترجع كل حلقة بشكل جديد: {bits}
+- آخر العناوين: {recent}
+ابدأ من نفس اللحظة اللي وقفت عندها الحلقة اللي فاتت على طول، من غير ما تعيد شرح اللي حصل، وخلي اللي حصل قبل كده يبان في الكلام.
+
 نتيجة تصويت الحلقة اللي فاتت (أرقام بس): {votes}
 رقم الحلقة: {n}
-رجّع JSON بالمفاتيح: title (عنوان مضحك قصير), body (نص الحلقة), summary (سطرين عن اللي حصل), poll_question, poll_options (3 اختيارات قصيرة لتكملة الحكاية)."""
+رجّع JSON بالمفاتيح: title (عنوان مضحك قصير), body (نص الحلقة), summary (سطرين عن اللي حصل), ending (آخر جملة في الحلقة، اللي الحلقة الجاية هتبدأ منها), poll_question, poll_options (3 اختيارات قصيرة لتكملة الحكاية)."""
 
 def parse_json(t):
     """Models sometimes wrap JSON in prose; take the outermost object."""
@@ -463,12 +503,13 @@ def votes_text(s):
     except Exception as e:
         print("stopPoll failed", e); return "لا يوجد"
 
-def write_episode(s):
+def write_episode(s, ser, n):
     memory = open("story.md", encoding="utf-8").read()
     votes = votes_text(s)
+    cb = continuity_block(ser)
     for _ in range(3):
         try:
-            ep = parse_json(gemini(PROMPT.format(memory=memory[-6000:], votes=votes, n=s["episode"] + 1)))
+            ep = parse_json(gemini(PROMPT.format(memory=memory[-6000:], votes=votes, n=n, **cb)))
             ep, left = egyptianize(ep)
             print("msa leftovers:", left)
             if check(ep): return ep
@@ -595,6 +636,60 @@ def verify_voice(video, workdir, ep, n):
     out["ok"] = True
     return out
 
+LAST_VERIFY = {}
+
+def _norm(t):
+    t = re.sub(r"[^\w\u0600-\u06FF\s]", " ", (t or ""))
+    return re.sub(r"\s+", " ", t).strip()
+
+def _shingles(text, k=4):
+    w = _norm(text).split()
+    return set(" ".join(w[i:i + k]) for i in range(max(0, len(w) - k + 1)))
+
+def _overlap(a, b):
+    if not a or not b:
+        return 0.0
+    return len(a & b) / max(1, min(len(a), len(b)))
+
+def duplicate_check(ep, n, transcript, ser):
+    """(ok, note). Nothing that already went out may go out again, and nothing materially
+    close to it: compares the new script hash, the title, and word-shingle overlap of the
+    finished narration against every episode already published."""
+    body = _norm(ep.get("body"))
+    script_sha = hashlib.sha256(body.encode()).hexdigest()
+    new_sh = _shingles(transcript or ep.get("body"))
+    title = _norm(ep.get("title"))
+    worst = (0.0, None)
+    for e in ser.get("episodes") or []:
+        try:
+            if int(e.get("n") or 0) >= int(n):
+                continue
+        except Exception:
+            continue
+        if e.get("script_sha") and e["script_sha"] == script_sha:
+            return False, "الحلقة دي نفس نص حلقة %s بالحرف" % e.get("n")
+        if title and _norm(e.get("title")) == title:
+            return False, "نفس عنوان حلقة %s" % e.get("n")
+        ov = _overlap(new_sh, _shingles(e.get("transcript") or e.get("summary") or ""))
+        if ov > worst[0]:
+            worst = (ov, e.get("n"))
+    if worst[0] > 0.6:
+        return False, "الحلقة قريبة جدًا من حلقة %s (تشابه %.2f)" % (worst[1], worst[0])
+    # whole-memory check: story.md describes every episode that went out, so a script that
+    # recycles an old plot or old jokes shows up even when that episode's full transcript is
+    # not in the registry.
+    try:
+        story_ov = _overlap(new_sh, _shingles(open("story.md", encoding="utf-8").read()))
+    except Exception:
+        story_ov = 0.0
+    if story_ov > 0.45:
+        return False, "الحلقة قريبة من اللي اتنشر قبل كده (تشابه %.2f مع ذاكرة المسلسل)" % story_ov
+    pq = _norm(ep.get("poll_question"))
+    for e in ser.get("episodes") or []:
+        if pq and _norm(e.get("poll_question")) == pq:
+            return False, "نفس سؤال التصويت بتاع حلقة %s" % e.get("n")
+    return True, "أقصى تشابه %.2f مع حلقة %s، %.2f مع الذاكرة" % (worst[0], worst[1], story_ov)
+
 def captions_ok(workdir, segs):
     """Captions must exist and cover every spoken line. Missing or empty captions hold the video."""
     p = os.path.join(workdir, "captions.ass")
@@ -610,7 +705,9 @@ def captions_ok(workdir, segs):
 
 def voice_gate(video, workdir, ep, n, s):
     """(allowed, note). The video goes out only on a verified, approved voice."""
+    global LAST_VERIFY
     v = verify_voice(video, workdir, ep, n)
+    LAST_VERIFY = v
     stamp = "%s|%s" % (APPROVED_VOICE, v.get("model") or "unknown")
     line = "%s lang=%s match=%s gap=%s model=%s ok=%s reason=%s text=%s" % (
         datetime.now(CAIRO).strftime("%Y-%m-%d %H:%M"), v["language"], v["match"], v.get("max_gap"),
@@ -625,6 +722,13 @@ def voice_gate(video, workdir, ep, n, s):
     cok, cnote = captions_ok(workdir, segments(ep, n))
     if not cok:
         return False, "فيديو النهاردة محتجز: " + cnote
+    try:
+        dok, dnote = duplicate_check(ep, n, v.get("text") or "", load_series(s))
+    except Exception as e:
+        dok, dnote = True, "dup check failed: " + str(e)[:80]
+    print("duplicate check:", dok, dnote, flush=True)
+    if not dok:
+        return False, "فيديو النهاردة محتجز: " + dnote
     if not s.get("voice_approved"):
         return False, "الصوت اتأكد إنه عربي، بس محتاج موافقتك مرة واحدة قبل النشر. الفيديو محتجز."
     if s.get("voice_stamp") != stamp:
@@ -633,6 +737,7 @@ def voice_gate(video, workdir, ep, n, s):
 
 def main():
     s = load_state()
+    ser = load_series(s)
     owner_commands(s)
     if os.environ.get("RENDER_ONLY") == "yes":     # proof run: render with captions, post nothing
         ep = json.load(open(sorted(glob.glob("backup_*.json"))[0]))
@@ -642,18 +747,31 @@ def main():
     now = datetime.now(CAIRO); today = now.strftime("%Y-%m-%d")
     late_min = now.hour * 60 + now.minute - 21 * 60
     # dedupe guard: one post per day, whatever fires how many times
-    if s["paused"] or s["last_post_date"] == today:
+    if s["paused"] or s["last_post_date"] == today or ser.get("last_post_date") == today:
         save_state(s); return
+    # a missed day is caught here, never silently skipped: the chain keeps its numbering and
+    # the owner hears about the gap before the next episode goes out
+    prev = ser.get("last_post_date") or s.get("last_post_date")
+    if prev:
+        try:
+            gap = (datetime.strptime(today, "%Y-%m-%d") - datetime.strptime(prev, "%Y-%m-%d")).days
+        except Exception:
+            gap = 1
+        if gap > 1:
+            missed = gap - 1
+            ser.setdefault("gaps", []).append({"from": prev, "to": today, "missed": missed})
+            save_series(ser)
+            dm("⚠️ فاتت %d حلقة بين %s و%s. السلسلة مكملة من حلقة %d، ومفيش إعادة ترقيم ولا تكرار."
+               % (missed, prev, today, ser["episode"] + 1))
     if not FORCE and (late_min < PREP_MIN or late_min > LATE_MAX):
         save_state(s); return
-    ep = write_episode(s) if KEY else None
+    n = ser["episode"] + 1
+    ep = write_episode(s, ser, n) if KEY else None
     used_backup = False
     if not ep:
         ep = backup(s); used_backup = True
     if not ep:
         dm("مفيش حلقة النهاردة: الكتابة فشلت ومفيش حلقات احتياطي. محتاج تبص."); save_state(s); return
-    n = s["episode"] + 1
-
     # media first: the channel gets a video, not a text dump
     path = None
     if os.environ.get("MEDIA", "on") == "on":
@@ -698,6 +816,21 @@ def main():
         dm(f"النشر فشل: {e}"); save_state(s); return
 
     s["episode"] = n; s["last_post_date"] = today; s["last_post_kind"] = kind
+    # persist the chain: number, the ending the next episode starts from, storyline, episodes list
+    body_lines = [l.strip() for l in (ep.get("body") or "").split("\n") if l.strip()]
+    ending = (ep.get("ending") or "").strip() or (body_lines[-1] if body_lines else "")
+    ser["episode"] = n
+    ser["last_post_date"] = today
+    ser["last_ending"] = ending[:400]
+    tv = (LAST_VERIFY or {}).get("text") or ""
+    ser.setdefault("episodes", []).append({"n": n, "date": today, "title": ep["title"],
+                                           "summary": (ep.get("summary") or "")[:600],
+                                           "ending": ending[:400], "kind": kind,
+                                           "poll_question": (ep.get("poll_question") or "")[:200],
+                                           "script_sha": hashlib.sha256(_norm(ep.get("body")).encode()).hexdigest(),
+                                           "transcript": tv[:4000]})
+    ser["storyline"] = ((ser.get("storyline") or "") + " | " + (ep.get("summary") or ""))[-2000:]
+    save_series(ser)
     with open("story.md", "a", encoding="utf-8") as f:
         f.write(f"\n- حلقة {n} ({ep['title']}): {ep['summary']}\n")
     if late_min > 30:
