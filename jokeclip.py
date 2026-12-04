@@ -16,6 +16,7 @@ import urllib.parse
 
 sys.path.insert(0, "/downloads/series")
 import captions
+import characters
 import daily_v12 as d
 import geminivoice
 
@@ -153,9 +154,7 @@ def render_clip(joke, audio, out, workdir):
     os.makedirs(workdir, exist_ok=True)
     img = os.path.join(workdir, "img.png")
     if not os.path.exists(img):
-        prompt = ("Flat cartoon illustration, warm Egyptian family sitcom style, clean bold outlines, "
-                  "expressive characters, bright living-room setting, funny situation, no text. "
-                  "Scene: " + joke[:120])
+        prompt = characters.prompt(joke[:160], joke)
         if not fetch_image(prompt, img):
             raise RuntimeError("no image")
     total = dur(audio)

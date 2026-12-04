@@ -1,0 +1,44 @@
+{
+ "version": 1,
+ "locked_at": "2026-12-05",
+ "style": "flat vector cartoon illustration, warm Egyptian home, expressive funny characters, bold clean outlines, warm saturated colors, no text, no letters, no signs, no writing, no captions, no watermark",
+ "setting": "the same third-floor Cairo flat in every scene: cream walls, orange curtains, beige sofa, round wooden coffee table with tea glasses, ceiling fan, pendant lamp, window on the Cairo skyline",
+ "characters": {
+  "hag_sayed": {
+   "ar": "الحاج سيد",
+   "age": 60,
+   "prompt": "الحاج سيد, the father: stocky man in his sixties, medium-brown skin, full black beard with grey streaks, thick black hair, heavy eyebrows, white galabeya, cream scarf over the shoulders, brown sandals, prayer beads in one hand, wallet in the other",
+   "short": "الحاج سيد (stocky, black beard with grey, white galabeya, prayer beads)"
+  },
+  "om_kareem": {
+   "ar": "أم كريم (تحية)",
+   "age": 52,
+   "prompt": "أم كريم (تحية), the mother: warm brown skin, round face, black hair pulled back, gold hoop earrings, thin gold necklace, mustard-yellow housedress with white trim, gold bangles, house slippers, wooden spoon in hand",
+   "short": "أم كريم (round face, black hair pulled back, mustard dress, wooden spoon)"
+  },
+  "kareem": {
+   "ar": "كريم",
+   "age": 26,
+   "prompt": "كريم, the son: slim young man of twenty-six, medium-brown skin, short black side-parted hair, light stubble, teal polo shirt, dark jeans, phone in hand, confident salesman grin",
+   "short": "كريم (26, short black hair, teal polo, phone in hand)"
+  },
+  "nonna": {
+   "ar": "نونة",
+   "age": 17,
+   "prompt": "نونة, the teenage daughter: slim girl of seventeen, long curly black hair, round black-framed glasses, yellow-and-white striped dress, white sneakers, phone in hand, sarcastic smirk",
+   "short": "نونة (17, long curly black hair, round glasses, striped dress)"
+  },
+  "hanafy": {
+   "ar": "حنفي",
+   "age": 1,
+   "prompt": "حنفي, the phone assistant: a glowing teal holographic head above كريم's phone screen, small square glasses, smug smile, thin scan lines",
+   "short": "حنفي (teal hologram head on the phone screen)"
+  },
+  "abla_sawsan": {
+   "ar": "أبلة سوسن",
+   "age": 55,
+   "prompt": "أبلة سوسن, the nosy neighbour: woman in her fifties, white hijab with a gold trim edge, olive-grey dress, thick gold bangles, leaning in from the doorway",
+   "short": "أبلة سوسن (white hijab with gold trim, olive dress)"
+  }
+ }
+}

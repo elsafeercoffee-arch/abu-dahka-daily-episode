@@ -4,6 +4,7 @@ Audience messages are never read, stored or sent to any model. Only messages
 from OWNER_ID in a private chat are looked at (for /stop /start /status)."""
 import hashlib, json, os, re, sys, time, subprocess, urllib.request, urllib.error, urllib.parse, glob
 import captions
+import characters
 import geminivoice
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -34,12 +35,12 @@ STYLE = ("flat vector cartoon illustration, warm Egyptian home, expressive funny
          "bold clean outlines, warm saturated colors, no text, no letters, no signs, no writing, "
          "no captions, no watermark")
 
-FALLBACK_PROMPTS = [
-    "an Egyptian family of five arguing in a cozy living room, father counting money, "
-    "young man gesturing proudly, teenage girl rolling her eyes, mother with a wooden spoon, " + STYLE,
-    "the same Egyptian family in a small kitchen, mother cooking, father peeking at the electricity meter, " + STYLE,
-    "the same Egyptian family on a rooftop at sunset, laundry lines, city skyline of Cairo, everyone laughing, " + STYLE,
+FALLBACK_SCENES = [
+    "الحاج سيد counting money on the sofa while كريم gestures proudly and نونة rolls her eyes",
+    "أم كريم cooking in the small kitchen while الحاج سيد peeks at the electricity meter",
+    "the family on the rooftop at sunset, laundry lines, Cairo skyline, everyone laughing",
 ]
+FALLBACK_PROMPTS = [characters.prompt(sc, sc) for sc in FALLBACK_SCENES]
 
 
 def sh(cmd, **kw):
@@ -60,7 +61,8 @@ def scene_prompts(ep, key=""):
             ask = ("You write English prompts for an image model that draws a cartoon sitcom. "
                    "Read this Egyptian Arabic episode and return JSON: {\"prompts\": [p1, p2, p3]} "
                    "where each p is ONE English sentence describing one scene of the episode, same "
-                   "characters and same room style in all three, funny and warm. Every prompt must end "
+                   "characters and same room style in all three, funny and warm. Use exactly this cast and never "
+                   "change their clothes, hair or colours: " + characters.block() + " Every prompt must end "
                    "with this exact style tail: '" + STYLE + "'. Never ask for any text, letters or signs "
                    "in the image. No violence, no religion, no politics.\n\nEPISODE:\n" + ep["body"][:3000])
             body = {"contents": [{"parts": [{"text": ask}]}],
@@ -74,7 +76,7 @@ def scene_prompts(ep, key=""):
             ps = json.loads(txt).get("prompts") or []
             ps = [p.strip() for p in ps if isinstance(p, str) and len(p.strip()) > 20]
             if len(ps) >= 3:
-                return ps[:3]
+                return [characters.prompt(x) for x in ps[:3]]
         except Exception as e:
             print("prompt gen failed, using fallback:", str(e)[:160], flush=True)
     return list(FALLBACK_PROMPTS)
