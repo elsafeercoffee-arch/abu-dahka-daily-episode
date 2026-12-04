@@ -10,14 +10,225 @@ TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 KEY = os.environ.get("GEMINI_API_KEY", "")
 CHANNEL = os.environ["CHANNEL"]
 OWNER = int(os.environ["OWNER_ID"])
-# Free tier allows 20 generate-content requests per day PER MODEL, so a 429 on one model is not a dead run:
-# walk the chain until a model answers. 2.5-flash was retired for new API keys.
-MODELS = [m.strip() for m in os.environ.get(
-    "GEMINI_MODELS",
-    "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.8-flash,gemini-3.7-flash").split(",") if m.strip()]
-MODEL = MODELS[0]
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")  # 2.5-flash was retired for new API keys
 FORCE = os.environ.get("FORCE", "no") == "yes"
 CAIRO = ZoneInfo("Africa/Cairo")
+
+
+IMAGE_ENDPOINT = os.environ.get("IMAGE_ENDPOINT", "https://abu-dahka-bot.elsafeercoffee.workers.dev/image")
+IMAGE_SECRET = os.environ.get("IMAGE_SECRET", "")
+NARRATOR = os.environ.get("NARRATOR_VOICE", "ar-EG-ShakirNeural")
+FAMILY = os.environ.get("FAMILY_VOICE", "ar-EG-SalmaNeural")
+SIZE = 720          # square video side
+FPS = 25
+FADE = 1.0          # crossfade seconds
+
+STYLE = ("flat vector cartoon illustration, warm Egyptian home, expressive funny characters, "
+         "bold clean outlines, warm saturated colors, no text, no letters, no signs, no writing, "
+         "no captions, no watermark")
+
+FALLBACK_PROMPTS = [
+    "an Egyptian family of five arguing in a cozy living room, father counting money, "
+    "young man gesturing proudly, teenage girl rolling her eyes, mother with a wooden spoon, " + STYLE,
+    "the same Egyptian family in a small kitchen, mother cooking, father peeking at the electricity meter, " + STYLE,
+    "the same Egyptian family on a rooftop at sunset, laundry lines, city skyline of Cairo, everyone laughing, " + STYLE,
+]
+
+
+def sh(cmd, **kw):
+    return subprocess.run(cmd, check=True, capture_output=True, text=True, **kw)
+
+
+def duration(path):
+    out = sh(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+              "-of", "default=nw=1:nk=1", path]).stdout.strip()
+    return float(out)
+
+
+# ---------- images ----------
+def scene_prompts(ep, key=""):
+    """Three English prompts, one per scene. Gemini if a key is available, else fixed fallback."""
+    if key:
+        try:
+            ask = ("You write English prompts for an image model that draws a cartoon sitcom. "
+                   "Read this Egyptian Arabic episode and return JSON: {\"prompts\": [p1, p2, p3]} "
+                   "where each p is ONE English sentence describing one scene of the episode, same "
+                   "characters and same room style in all three, funny and warm. Every prompt must end "
+                   "with this exact style tail: '" + STYLE + "'. Never ask for any text, letters or signs "
+                   "in the image. No violence, no religion, no politics.\n\nEPISODE:\n" + ep["body"][:3000])
+            body = {"contents": [{"parts": [{"text": ask}]}],
+                    "generationConfig": {"responseMimeType": "application/json", "temperature": 0.9}}
+            req = urllib.request.Request(
+                "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent",
+                data=json.dumps(body).encode(),
+                headers={"Content-Type": "application/json", "x-goog-api-key": key})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                txt = json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
+            ps = json.loads(txt).get("prompts") or []
+            ps = [p.strip() for p in ps if isinstance(p, str) and len(p.strip()) > 20]
+            if len(ps) >= 3:
+                return ps[:3]
+        except Exception as e:
+            print("prompt gen failed, using fallback:", str(e)[:160], flush=True)
+    return list(FALLBACK_PROMPTS)
+
+
+def fetch_image(prompt, path, tries=3):
+    q = urllib.parse.urlencode({"prompt": prompt[:1100]})
+    for i in range(tries):
+        try:
+            req = urllib.request.Request(f"{IMAGE_ENDPOINT}?{q}", headers={
+                "x-image-secret": IMAGE_SECRET,
+                "User-Agent": "Mozilla/5.0 (compatible; abu-dahka-bot/1.0)"})  # Cloudflare 1010 blocks bare python-urllib
+            with urllib.request.urlopen(req, timeout=120) as r:
+                data = r.read()
+            if len(data) > 20000:
+                open(path, "wb").write(data)
+                return path
+        except Exception as e:
+            print(f"  image {i} failed: {str(e)[:120]}", flush=True)
+        time.sleep(3)
+    return None
+
+
+# ---------- narration ----------
+def segments(ep, n):
+    """(voice, text) pairs: narrator reads scene headings and narration, family voice reads dialogue."""
+    segs = [(NARRATOR, f"عيلة أبو ضحكة. حلقة رقم {n}. {ep['title']}.")]
+    for raw in ep["body"].split("\n"):
+        line = raw.strip()
+        if not line or line.startswith("(") or re.match(r"^مشهد\s*\d", line) or re.match(r"^[-*=_#]{3,}$", line):
+            continue
+        m = re.match(r"^(مشهد \d+)\s*[:：]\s*(.+)$", line)
+        if m:
+            segs.append((NARRATOR, f"{m.group(1)}. {m.group(2)}."))
+            continue
+        m = re.match(r"^([^:：]{2,20})\s*[:：]\s*(.+)$", line)
+        if m:
+            segs.append((FAMILY, m.group(2)))
+        else:
+            segs.append((NARRATOR, line))
+    return segs
+
+
+def clean(text):
+    text = re.sub(r"\([^)]{0,60}\)", "", text)   # stage directions are not read aloud
+    text = text.replace('"', "").replace("«", "").replace("»", "").replace("(للكاميرا)", "")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def speak(voice, text, path, tries=3):
+    for i in range(tries):
+        try:
+            sh([sys.executable, "-m", "edge_tts", "--voice", voice, "--text", text,
+                "--write-media", path])
+            if os.path.exists(path) and os.path.getsize(path) > 2000:
+                return path
+        except Exception as e:
+            print(f"  tts {i} failed: {str(e)[:140]}", flush=True)
+        time.sleep(3)
+    return None
+
+
+def narration(segs, workdir):
+    files = []
+    for i, (voice, text) in enumerate(segs):
+        t = clean(text)
+        if not t:
+            continue
+        p = os.path.join(workdir, f"seg_{i:02d}.mp3")
+        if os.path.exists(p) and os.path.getsize(p) > 2000:
+            files.append(p)
+            continue
+        if speak(voice, t, p):
+            files.append(p)
+        else:
+            print("  segment skipped", i, flush=True)
+    if len(files) < max(3, len(segs) // 3):
+        raise RuntimeError("too many narration segments failed")
+    # 0.3s silence between segments
+    sil = os.path.join(workdir, "sil.mp3")
+    sh(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono",
+        "-t", "0.3", "-c:a", "libmp3lame", sil])
+    lst = os.path.join(workdir, "audio.txt")
+    with open(lst, "w") as f:
+        for p in files:
+            f.write(f"file '{p}'\nfile '{sil}'\n")
+    out = os.path.join(workdir, "narration.mp3")
+    sh(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst,
+        "-c:a", "libmp3lame", "-b:a", "96k", out])
+    return out
+
+
+# ---------- video ----------
+def kenburns(img, secs, out, mode):
+    d = max(2.0, secs)
+    frames = int(d * FPS)
+    if mode == 0:      # zoom in, centered
+        z = "min(zoom+0.0009,1.18)"
+        x, y = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+    elif mode == 1:    # zoom out
+        z = "if(eq(on,1),1.18,max(zoom-0.0009,1.0))"
+        x, y = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+    else:              # zoom in while drifting right
+        z = "min(zoom+0.0008,1.15)"
+        x, y = "(iw-iw/zoom)*on/" + str(max(frames - 1, 1)), "ih/2-(ih/zoom/2)"
+    vf = (f"scale=1440:1440:force_original_aspect_ratio=increase,crop=1440:1440,"
+          f"zoompan=z='{z}':d={frames}:x='{x}':y='{y}':s={SIZE}x{SIZE}:fps={FPS},"
+          f"setsar=1,format=yuv420p")
+    sh(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", img, "-t", f"{d:.2f}",
+        "-vf", vf, "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast",
+        "-pix_fmt", "yuv420p", out])
+
+
+def build(images, audio, out, workdir):
+    total = duration(audio)
+    n = len(images)
+    each = (total + FADE * (n - 1)) / n
+    clips = []
+    for i, img in enumerate(images):
+        p = os.path.join(workdir, f"clip_{i}.mp4")
+        kenburns(img, each, p, i % 3)
+        clips.append(p)
+    # crossfade chain
+    args = ["ffmpeg", "-y", "-v", "error"]
+    for c in clips:
+        args += ["-i", c]
+    args += ["-i", audio]
+    fc = ""
+    prev = "[0:v]"
+    off = each - FADE
+    for i in range(1, n):
+        lab = f"[v{i}]"
+        fc += f"{prev}[{i}:v]xfade=transition=fade:duration={FADE}:offset={off:.3f}{lab};"
+        prev = lab
+        off += each - FADE
+    fc = fc.rstrip(";")
+    args += ["-filter_complex", fc, "-map", prev, "-map", f"{n}:a",
+             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+             "-c:a", "aac", "-b:a", "96k", "-shortest", "-movflags", "+faststart", out]
+    sh(args)
+    return out
+
+
+def make(ep, n, workdir, gemini_key=""):
+    os.makedirs(workdir, exist_ok=True)
+    prompts = scene_prompts(ep, gemini_key)
+    images = []
+    for i, p in enumerate(prompts):
+        ip = os.path.join(workdir, f"img_{i}.png")
+        if fetch_image(p, ip):
+            images.append(ip)
+    if not images:
+        raise RuntimeError("no images")
+    while len(images) < 3:                     # repeat last image so the slideshow still moves
+        images.append(images[-1])
+    audio = narration(segments(ep, n), workdir)
+    out = os.path.join(workdir, "episode.mp4")
+    return build(images, audio, out, workdir)
+
+
+
 BANNED = ["قرآن", "القرآن", "النبي", "الرسول", "الكنيسة", "الجامع", "الله ينتقم", "السيسي", "مبارك", "الإخوان",
           "كلب", "حمار", "شتيمة"]  # colors and names like "أسود"/"عبده" are fine: the safety pass judges meaning
 
@@ -53,63 +264,45 @@ def owner_commands(s):
         elif t.startswith("/status"):
             dm(f"الحالة: {'متوقف' if s['paused'] else 'شغال'} | آخر حلقة رقم {s['episode']} | آخر نشر {s['last_post_date'] or 'لسه'}")
 
-def _call(prompt, json_mode=False):
-    """Try each model in the chain; a per-day quota error on one model moves to the next."""
-    last = None
-    for m in MODELS:
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
-        body = {"contents": [{"parts": [{"text": prompt}]}]}
-        if json_mode:
-            body["generationConfig"] = {"temperature": 1.0, "responseMimeType": "application/json"}
-        req = urllib.request.Request(url, data=json.dumps(body).encode(),
-            headers={"Content-Type": "application/json", "x-goog-api-key": KEY})
-        try:
-            with urllib.request.urlopen(req, timeout=45) as r:
-                return json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
-        except urllib.error.HTTPError as e:
-            last = e
-            print("model", m, "failed", e.code)
-            if e.code not in (429, 500, 503): break
-        except Exception as e:
-            last = e
-            print("model", m, "failed", str(e)[:120])
-    raise last if last else RuntimeError("no model")
-
 def gemini(prompt):
-    return _call(prompt, json_mode=True)
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
+    body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 1.0, "responseMimeType": "application/json"}}
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "x-goog-api-key": KEY})
+    with urllib.request.urlopen(req, timeout=90) as r:
+        return json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
 
 def gemini_text_safe(prompt):
-    return _call(prompt, json_mode=False)
+    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
+    body = {"contents": [{"parts": [{"text": prompt}]}]}
+    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "x-goog-api-key": KEY})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
 
-PROMPT = """أنت كاتب كوميديا مصري بلدي، بتكتب سيتكوم نصي اسمه «عيلة أبو ضحكة». شغلتك تخلي الناس تضحك بصوت عالي، وبكلامهم هو، مش بكلام مكتوب.
-
-اللغة (أهم حاجة): اكتب مصري بلدي زي ما الناس بتتكلم في الشارع والحواري والشوارع الشعبية. ممنوع فصحى خالص، وممنوع خليجي أو شامي.
-- استخدم طبيعي: يا عم، بص، طيب، خلاص، كده، برضه، خالص، مافيش، عشان، دلوقتي، لسه، إيه ده، إزاي، ليه، فين، قوي، شوية، على الآخر، ولا بلاش، يا ساتر، إيه الهبل ده، بجد، بالعافية، استنى، ماشي، عايز، هات، سيبك من، ما علينا، عالفكرة، ولا يهمك، ده غير إن، يعني إيه، يا خسارة، حاسب، كفاية، أيوه، لأ، أهو، كده كده.
-- ممنوع: ليس، لم يكن، سوف، هذا، هذه، الذي، التي، إنّ، كأنّ، لكن (قول بس)، جدًا (قول قوي)، أيضًا (قول كمان)، هل (قول هو/إيه)، كيف (قول إزاي)، لماذا (قول ليه)، عندما (قول لما)، الآن (قول دلوقتي)، أريد (قول عايز)، كثير (قول كتير)، هلق، شو، منيح، هيك.
-- كلام قصير ومقطّع زي الشارع: جملة أو اتنين في المرة، ومفيش جمل مترتبة طويلة.
+PROMPT = """أنت كاتب كوميديا مصري محترف، بتكتب سيتكوم نصي اسمه «عيلة أبو ضحكة». شغلتك تخلي الناس تضحك بصوت عالي، مش تكتب مواقف لطيفة.
 
 قواعد الكوميديا (أهم من أي حاجة تانية):
 1. الضحك بييجي من الشخصية مش من الموقف: كل شخصية عايزة حاجة صغيرة في المشهد وبتحاول تاخدها بطريقتها الغريبة، والتصادم بينهم هو الإفيه.
-2. جملة ضحك كل سطرين تلاتة. الحلقة من 380 لـ 520 كلمة. مفيش سطر واحد للشرح أو للتلخيص جوه الحلقة.
+2. جملة ضحك كل سطرين تلاتة. الحلقة من 650 لـ 750 كلمة (حوالي 5 دقايق كلام). مفيش سطر واحد للشرح أو للتلخيص جوه الحلقة.
 3. كل شخصية بصوت ثابت ومش بتتكلم زي حد تاني:
    - الحاج سيد: بيحسب كل حاجة بالقرش، وبيربط أي موضوع بالفلوس أو الفاتورة.
    - أم كريم: بتهدد بالأكل والتنضيف والكلام قدام الناس، وردها بييجي هادي ومفزع.
    - كريم: بيتكلم لغة بيزنس فاضية بثقة، وبيحوّل أي فشل لـ"خطة".
    - نونة: بتقول الحقيقة في سطر واحد وتقفل المشهد، وبتبص للكاميرا.
    - حنفي: بيجيب معلومة غلط بثقة تامة وبيأكدها برقم.
-4. لازم تستخدم على الأقل 4 من الأدوات دي: التصعيد، القاعدة التلاتة (تلات محاولات والتالتة أوحش)، التضليل (الجمهور فاكر حاجة وبيطلع العكس)، الكول باك (إفيه من أول الحلقة يرجع في الآخر أقوى)، الجناس والتلاعب بالكلام بالمصري، المبالغة في تفصيلة صغيرة.
+4. لازم تستخدم على الأقل 4 من الأدوات دي: التصعيد (المشكلة تكبر لحد كارثة صغيرة مضحكة)، القاعدة التلاتة (تلات محاولات والتالتة أوحش)، التضليل (الجمهور فاكر حاجة وبيطلع العكس)، الكول باك (إفيه من أول الحلقة يرجع في الآخر أقوى)، الجناس والتلاعب بالكلام بالمصري، المبالغة في تفصيلة صغيرة.
 5. كل مشهد يقفل ببنتشلاين. الحلقة تقفل بسطر أخير (بوينت) يخلي الواحد يضحك لوحده.
 6. ممنوع: شرح الإفيه، إفيهات قديمة مستهلكة، سخرية من الدين أو السياسة أو ناس حقيقيين أو الشكل أو المرض أو الأصل، شتيمة، أو أي كلام تعليمي.
-7. تفاصيل ملموسة: أرقام، أسعار، أسماء أجهزة وحاجات في البيت، أكل مصري، فواتير، موبايلات.
+7. استخدم تفاصيل ملموسة: أرقام، أسعار، أسماء أجهزة وحاجات في البيت، أكل مصري، فواتير، موبايلات.
 8. الحوار هو الحلقة. مفيش عناوين مشاهد ولا فواصل، القصة بتمشي متصلة.
 
-الشكل: قصة واحدة متصلة من أولها لآخرها، من غير أي عناوين مشاهد ولا كلمة "مشهد" ولا أرقام مشاهد ولا فواصل زي "***". المكان واحد أو اتنين على الأكثر، والحلقة تبدأ في نص الكلام على طول. الحوار بصيغة "اسم الشخصية: الكلام". ممنوع أي وصف في أقواس إلا لو لازم جداً، وبحد أقصى سطرين قصيرين في الحلقة كلها.
+الشكل: قصة واحدة متصلة من أولها لآخرها، من غير أي عناوين مشاهد ولا كلمة "مشهد" ولا أرقام مشاهد ولا فواصل زي "***". الحلقة بتتحرك بمكان واحد أو اتنين على الأكثر، وبتبدأ في نص الكلام على طول. الحوار بصيغة "اسم الشخصية: الكلام". ممنوع أي وصف في أقواس إلا لو لازم جداً، وبحد أقصى سطرين قصيرين في الحلقة كلها.
 
 الذاكرة:
 {memory}
 نتيجة تصويت الحلقة اللي فاتت (أرقام بس): {votes}
 رقم الحلقة: {n}
 رجّع JSON بالمفاتيح: title (عنوان مضحك قصير), body (نص الحلقة), summary (سطرين عن اللي حصل), poll_question, poll_options (3 اختيارات قصيرة لتكملة الحكاية)."""
+
 
 def parse_json(t):
     """Models sometimes wrap JSON in prose; take the outermost object."""
@@ -134,7 +327,7 @@ def check(ep):
     try:
         ep["body"] = b = tidy(ep["body"])
         opts = ep["poll_options"]
-        assert 250 < len(b.split()) < 800 and len(b) < 7500
+        assert 500 < len(b.split()) < 950 and len(b) < 7500
         assert 2 <= len(opts) <= 4 and all(0 < len(o) <= 90 for o in opts) and 0 < len(ep["poll_question"]) <= 250
         assert ep["title"] and ep["summary"]
     except Exception: return False
@@ -185,6 +378,42 @@ def post(ep, n):
     for i in range(0, len(text), 4000): tg("sendMessage", chat_id=CHANNEL, text=text[i:i + 4000])
     return tg("sendPoll", chat_id=CHANNEL, question=ep["poll_question"], options=ep["poll_options"], is_anonymous=True)["message_id"]
 
+
+def tg_video(path, caption):
+    """Upload a video with supports_streaming. Multipart, stdlib only."""
+    boundary = "----abadahka" + str(int(time.time()))
+    parts = []
+    for k, v in (("chat_id", CHANNEL), ("caption", caption[:1024]),
+                 ("supports_streaming", "true"), ("parse_mode", "")):
+        if not v:
+            continue
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+    parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="video"; filename="episode.mp4"\r\n'
+                 f'Content-Type: video/mp4\r\n\r\n'.encode())
+    parts.append(open(path, "rb").read())
+    parts.append(f'\r\n--{boundary}--\r\n'.encode())
+    body = b"".join(parts)
+    req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/sendVideo", data=body,
+        headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    with urllib.request.urlopen(req, timeout=180) as r:
+        return json.load(r)["result"]
+
+def media(ep, n, line):
+    """Best-effort media: 3 images + narration + Ken Burns MP4, posted AFTER the text post.
+    Never raises and never delays the text: every failure just means no video today."""
+    if os.environ.get("MEDIA", "on") != "on":
+        return
+    try:
+        path = make(ep, n, f"/tmp/ep_{n}", KEY)
+    except Exception as e:
+        print("media render failed:", str(e)[:300]); return
+    cap = f'🎬 الحلقة {n}: {ep["title"]}\n\n{line}\n\n© Copyright Sovereign_Master architect 01102144466'
+    try:
+        tg_video(path, cap)
+        print("video posted", path)
+    except Exception as e:
+        print("video send failed:", str(e)[:300])
+
 def main():
     s = load_state()
     owner_commands(s)
@@ -209,5 +438,6 @@ def main():
     if late_min > 30: dm(f"حلقة {n} نزلت متأخرة {late_min} دقيقة عن 9 بالليل.")
     if used_backup: dm(f"حلقة {n} نزلت من الاحتياطي. باقي {len(glob.glob('backup_*.json')) - len(s['backup_used'])}.")
     save_state(s)
+    media(ep, n, LINES[(n - 1) % len(LINES)])   # text is already posted and the dedupe guard is set
 
 if __name__ == "__main__": main()
