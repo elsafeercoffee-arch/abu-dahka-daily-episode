@@ -14,9 +14,10 @@ jobs:
           import json, os, subprocess
           T = os.environ["TELEGRAM_BOT_TOKEN"]
           def curl(method, *args):
-              out = subprocess.run(["curl", "-sS", "https://api.telegram.org/bot" + T + "/" + method, *args], capture_output=True, text=True).stdout
-              try: return json.loads(out)
-              except Exception: return {"ok": False, "description": "bad response"}
+              p = subprocess.run(["curl", "-sS", "https://api.telegram.org/bot" + T + "/" + method, *args], capture_output=True, text=True)
+              try: return json.loads(p.stdout)
+              except Exception: return {"ok": False, "description": "bad response rc=%s err=%s out=%s" % (p.returncode, p.stderr[:150].replace(T, "***"), p.stdout[:150].replace(T, "***"))}
+          print("files:", sorted(os.listdir(".")))
           cap = "© Copyright Sovereign_Master architect\n01102144466\nامسح الكود للاتصال"
           r = curl("sendPhoto", "-F", "chat_id=@mros_official", "-F", "photo=@1-qr.png", "-F", "caption=" + cap)
           print("sendPhoto ok:", r.get("ok"), r.get("description"), "message_id:", r.get("result", {}).get("message_id"))
