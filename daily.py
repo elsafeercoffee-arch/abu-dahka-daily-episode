@@ -130,7 +130,10 @@ def main():
     s = load_state()
     owner_commands(s)
     now = datetime.now(CAIRO); today = now.strftime("%Y-%m-%d")
-    if s["paused"] or s["last_post_date"] == today or (now.hour != 21 and not FORCE):
+    # window: post any time from 21:00 to 23:15 Cairo, so a late or missed scheduled run still posts once.
+    # last_post_date is the dedupe guard: only one post per day, no matter how many runs fire.
+    late_min = now.hour * 60 + now.minute - 21 * 60
+    if s["paused"] or s["last_post_date"] == today or ((late_min < 0 or late_min > 135) and not FORCE):
         save_state(s); return
     ep = write_episode(s) if KEY else None
     used_backup = False
@@ -144,6 +147,7 @@ def main():
         dm(f"النشر فشل: {e}"); save_state(s); return
     s["episode"] = n; s["last_post_date"] = today
     with open("story.md", "a", encoding="utf-8") as f: f.write(f"\n- حلقة {n} ({ep['title']}): {ep['summary']}\n")
+    if late_min > 30: dm(f"حلقة {n} نزلت متأخرة {late_min} دقيقة عن 9 بالليل.")
     if used_backup: dm(f"حلقة {n} نزلت من الاحتياطي. باقي {len(glob.glob('backup_*.json')) - len(s['backup_used'])}.")
     save_state(s)
 
