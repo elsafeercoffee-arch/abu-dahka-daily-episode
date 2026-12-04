@@ -112,7 +112,7 @@ def backup(s):
     return None
 
 def post(ep, n):
-    text = f'🎬 الحلقة {n}: {ep["title"]}\n\n{ep["body"]}'
+    text = f'🎬 الحلقة {n}: {ep["title"]}\n\n{ep["body"]}\n\n© Copyright Sovereign_Master architect 01102144466'
     for i in range(0, len(text), 4000): tg("sendMessage", chat_id=CHANNEL, text=text[i:i + 4000])
     return tg("sendPoll", chat_id=CHANNEL, question=ep["poll_question"], options=ep["poll_options"], is_anonymous=True)["message_id"]
 
