@@ -22,10 +22,11 @@ MODELS = [m.strip() for m in os.environ.get(
 VOICE_NARRATOR = os.environ.get("GEMINI_TTS_VOICE", "Charon")
 VOICE_FAMILY = os.environ.get("GEMINI_TTS_VOICE2", "Iapetus")
 GAP = 0.3                     # the silence between lines, same as the edge-tts path
-STYLE = ("Read the following Egyptian-Arabic comedy episode as a warm Cairene family sitcom. "
+STYLE = ("Read exactly the text below, word for word, as a warm Cairene family sitcom. "
          "Every speaker keeps their own voice. Speak colloquial Egyptian Arabic naturally, "
-         "with light comic timing and no exaggeration. Read each line once, in order, "
-         "and leave a short pause between lines.")
+         "with light comic timing and no exaggeration. Do not add, invent, improvise, repeat "
+         "or continue anything. Read each line once, in order, and leave a short pause "
+         "between lines.")
 
 
 def _keys():
