@@ -10,7 +10,7 @@ TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 KEY = os.environ.get("GEMINI_API_KEY", "")
 CHANNEL = os.environ["CHANNEL"]
 OWNER = int(os.environ["OWNER_ID"])
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")  # check it still exists
+MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")  # 2.5-flash was retired for new API keys
 FORCE = os.environ.get("FORCE", "no") == "yes"
 CAIRO = ZoneInfo("Africa/Cairo")
 BANNED = ["قرآن", "القرآن", "النبي", "الرسول", "الكنيسة", "الجامع", "الله ينتقم", "السيسي", "مبارك", "الإخوان",
