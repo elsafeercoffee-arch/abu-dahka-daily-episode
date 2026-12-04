@@ -1,0 +1,26 @@
+name: channel-intro
+on:
+  workflow_dispatch:
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post intro
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.request
+          text = ("🎬 أهلاً بيكم في «عيلة أبو ضحكة»!\n\n"
+                  "من النهاردة حلقة كوميدي جديدة كل يوم الساعة 9 بالليل، سيتكوم مصري قصير فيه الحاج سيد البخيل، "
+                  "وأم كريم اللي بتحكم البيت، وكريم صاحب المشاريع، ونونة الساخرة، وحنفي المساعد الذكي اللي واثق دايماً وغلطان غالباً 😅\n\n"
+                  "في آخر كل حلقة تصويت، وإنتم اللي بتقرروا الحلقة الجاية.\n"
+                  "أول حلقة النهاردة الساعة 9. خليكم قريبين، الواي فاي عندنا اتقطع.\n\n"
+                  "ملحوظة: الحلقات بتتكتب بمساعدة الذكاء الاصطناعي.")
+          req = urllib.request.Request(
+              "https://api.telegram.org/bot" + os.environ["TELEGRAM_BOT_TOKEN"] + "/sendMessage",
+              data=json.dumps({"chat_id": "@mros_official", "text": text}).encode(),
+              headers={"Content-Type": "application/json"})
+          r = json.load(urllib.request.urlopen(req, timeout=30))
+          print("ok", r["ok"], "message_id", r["result"]["message_id"])
+          PY
