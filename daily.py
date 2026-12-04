@@ -433,14 +433,19 @@ def media(ep, n, line):
     except Exception as e:
         print("video send failed:", str(e)[:300])
 
+PREP_MIN = -40       # start writing/rendering 40 min before 21:00 Cairo
+LATE_MAX = 135       # last chance to post at all (23:15 Cairo)
+FALLBACK_MIN = 20    # media not ready by 21:20 -> post the text so the night is not missed
+
 def main():
     s = load_state()
     owner_commands(s)
     now = datetime.now(CAIRO); today = now.strftime("%Y-%m-%d")
-    # window: post any time from 21:00 to 23:15 Cairo, so a late or missed scheduled run still posts once.
-    # last_post_date is the dedupe guard: only one post per day, no matter how many runs fire.
     late_min = now.hour * 60 + now.minute - 21 * 60
-    if s["paused"] or s["last_post_date"] == today or ((late_min < 0 or late_min > 135) and not FORCE):
+    # dedupe guard: one post per day, whatever fires how many times
+    if s["paused"] or s["last_post_date"] == today:
+        save_state(s); return
+    if not FORCE and (late_min < PREP_MIN or late_min > LATE_MAX):
         save_state(s); return
     ep = write_episode(s) if KEY else None
     used_backup = False
@@ -449,14 +454,51 @@ def main():
     if not ep:
         dm("مفيش حلقة النهاردة: الكتابة فشلت ومفيش حلقات احتياطي. محتاج تبص."); save_state(s); return
     n = s["episode"] + 1
-    try: s["poll_msg_id"] = post(ep, n)
+
+    # media first: the channel gets a video, not a text dump
+    path = None
+    if os.environ.get("MEDIA", "on") == "on":
+        try:
+            path = make(ep, n, f"/tmp/ep_{n}", KEY)
+        except Exception as e:
+            print("media render failed:", str(e)[:300])
+
+    now = datetime.now(CAIRO)
+    late_min = now.hour * 60 + now.minute - 21 * 60
+    video_ready = bool(path) and os.path.exists(path)
+    kind = "video" if video_ready else "text"   # a ready video always wins; text only when media is missing
+
+    # land at 21:00, not before
+    if not FORCE and late_min < 0:
+        wait = -late_min * 60
+        print(f"waiting {wait}s for 21:00 Cairo"); time.sleep(wait)
+
+    line = LINES[(n - 1) % len(LINES)]
+    cap = f'🎬 الحلقة {n}: {ep["title"]}\n\n{line}\n\n© Copyright Sovereign_Master architect 01102144466'
+    try:
+        if kind == "video":
+            try:
+                tg_video(path, cap)
+            except Exception as e:
+                print("video send failed, falling back to text:", str(e)[:200])
+                kind = "text"
+        if kind == "text":
+            post(ep, n)
+        else:
+            s["poll_msg_id"] = tg("sendPoll", chat_id=CHANNEL, question=ep["poll_question"],
+                                  options=ep["poll_options"], is_anonymous=True)["message_id"]
     except Exception as e:
         dm(f"النشر فشل: {e}"); save_state(s); return
-    s["episode"] = n; s["last_post_date"] = today
-    with open("story.md", "a", encoding="utf-8") as f: f.write(f"\n- حلقة {n} ({ep['title']}): {ep['summary']}\n")
-    if late_min > 30: dm(f"حلقة {n} نزلت متأخرة {late_min} دقيقة عن 9 بالليل.")
-    if used_backup: dm(f"حلقة {n} نزلت من الاحتياطي. باقي {len(glob.glob('backup_*.json')) - len(s['backup_used'])}.")
+
+    s["episode"] = n; s["last_post_date"] = today; s["last_post_kind"] = kind
+    with open("story.md", "a", encoding="utf-8") as f:
+        f.write(f"\n- حلقة {n} ({ep['title']}): {ep['summary']}\n")
+    if late_min > 30:
+        dm(f"حلقة {n} نزلت متأخرة {late_min} دقيقة عن 9 بالليل.")
+    if used_backup:
+        dm(f"حلقة {n} نزلت من الاحتياطي. باقي {len(glob.glob('backup_*.json')) - len(s['backup_used'])}.")
+    if kind == "text" and os.environ.get("MEDIA", "on") == "on":
+        dm(f"حلقة {n} نزلت نص بس: الفيديو مش جاهز. محتاج تبص على اللوج.")
     save_state(s)
-    media(ep, n, LINES[(n - 1) % len(LINES)])   # text is posted and the dedupe guard is written first
 
 if __name__ == "__main__": main()
