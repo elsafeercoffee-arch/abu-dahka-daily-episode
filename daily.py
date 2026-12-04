@@ -14,7 +14,7 @@ MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")  # 2.5-flash was reti
 FORCE = os.environ.get("FORCE", "no") == "yes"
 CAIRO = ZoneInfo("Africa/Cairo")
 BANNED = ["قرآن", "القرآن", "النبي", "الرسول", "الكنيسة", "الجامع", "الله ينتقم", "السيسي", "مبارك", "الإخوان",
-          "كلب", "حمار", "عبد", "أسود", "يهودي", "نصراني"]
+          "كلب", "حمار", "شتيمة"]  # colors and names like "أسود"/"عبده" are fine: the safety pass judges meaning
 
 def tg(method, **p):
     req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}",
@@ -62,20 +62,56 @@ def gemini_text_safe(prompt):
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
 
-PROMPT = """أنت كاتب مسلسل سيتكوم كوميدي مصري نصي قصير اسمه "عيلة أبو ضحكة". اكتب حلقة جديدة بالعامية المصرية.
-قواعد: 3 مشاهد وتشويقة في الآخر، من 350 لـ 550 كلمة، الشخصيات تحافظ على صفاتها وإفيهاتها، من غير أي كلام عن الدين أو السياسة
-أو ناس حقيقيين أو سخرية من شكل حد أو مرض أو أصل، ومن غير شتيمة. استخدم الذاكرة وما تكررش إفيهات الحلقات الأخيرة.
-ابدأ من نتيجة تصويت الجمهور لو موجودة وخليها تأثر على الحلقة.
+PROMPT = """أنت كاتب كوميديا مصري محترف، بتكتب سيتكوم نصي اسمه «عيلة أبو ضحكة». شغلتك تخلي الناس تضحك بصوت عالي، مش تكتب مواقف لطيفة.
+
+قواعد الكوميديا (أهم من أي حاجة تانية):
+1. الضحك بييجي من الشخصية مش من الموقف: كل شخصية عايزة حاجة صغيرة في المشهد وبتحاول تاخدها بطريقتها الغريبة، والتصادم بينهم هو الإفيه.
+2. جملة ضحك كل سطرين تلاتة. الحلقة من 380 لـ 520 كلمة. مفيش سطر واحد للشرح أو للتلخيص جوه الحلقة.
+3. كل شخصية بصوت ثابت ومش بتتكلم زي حد تاني:
+   - الحاج سيد: بيحسب كل حاجة بالقرش، وبيربط أي موضوع بالفلوس أو الفاتورة.
+   - أم كريم: بتهدد بالأكل والتنضيف والكلام قدام الناس، وردها بييجي هادي ومفزع.
+   - كريم: بيتكلم لغة بيزنس فاضية بثقة، وبيحوّل أي فشل لـ"خطة".
+   - نونة: بتقول الحقيقة في سطر واحد وتقفل المشهد، وبتبص للكاميرا.
+   - حنفي: بيجيب معلومة غلط بثقة تامة وبيأكدها برقم.
+4. لازم تستخدم على الأقل 4 من الأدوات دي: التصعيد (المشكلة تكبر لحد كارثة صغيرة مضحكة)، القاعدة التلاتة (تلات محاولات والتالتة أوحش)، التضليل (الجمهور فاكر حاجة وبيطلع العكس)، الكول باك (إفيه من أول الحلقة يرجع في الآخر أقوى)، الجناس والتلاعب بالكلام بالمصري، المبالغة في تفصيلة صغيرة.
+5. كل مشهد يقفل ببنتشلاين. الحلقة تقفل بسطر أخير (بوينت) يخلي الواحد يضحك لوحده.
+6. ممنوع: شرح الإفيه، إفيهات قديمة مستهلكة، سخرية من الدين أو السياسة أو ناس حقيقيين أو الشكل أو المرض أو الأصل، شتيمة، أو أي كلام تعليمي.
+7. استخدم تفاصيل ملموسة: أرقام، أسعار، أسماء أجهزة وحاجات في البيت، أكل مصري، فواتير، موبايلات.
+8. الحوار هو الحلقة. مفيش عناوين مشاهد ولا فواصل، القصة بتمشي متصلة.
+
+الشكل: قصة واحدة متصلة من أولها لآخرها، من غير أي عناوين مشاهد ولا كلمة "مشهد" ولا أرقام مشاهد ولا فواصل زي "***". الحلقة بتتحرك بمكان واحد أو اتنين على الأكثر، وبتبدأ في نص الكلام على طول. الحوار بصيغة "اسم الشخصية: الكلام". ممنوع أي وصف في أقواس إلا لو لازم جداً، وبحد أقصى سطرين قصيرين في الحلقة كلها.
+
 الذاكرة:
 {memory}
 نتيجة تصويت الحلقة اللي فاتت (أرقام بس): {votes}
 رقم الحلقة: {n}
-رجّع JSON بالمفاتيح: title, body (نص الحلقة), summary (سطرين عن اللي حصل), poll_question, poll_options (3 اختيارات قصيرة لتكملة الحكاية)."""
+رجّع JSON بالمفاتيح: title (عنوان مضحك قصير), body (نص الحلقة), summary (سطرين عن اللي حصل), poll_question, poll_options (3 اختيارات قصيرة لتكملة الحكاية)."""
+
+
+def parse_json(t):
+    """Models sometimes wrap JSON in prose; take the outermost object."""
+    t = (t or "").strip()
+    try:
+        return json.loads(t)
+    except Exception:
+        pass
+    a, b = t.find("{"), t.rfind("}")
+    if a >= 0 and b > a:
+        return json.loads(t[a:b + 1])
+    raise ValueError("no json in model output")
+
+LABEL = re.compile(r"^\s*(مشهد\s*\d+.*|[-*=_#]{3,})\s*$")
+
+def tidy(body):
+    """No scene labels or dividers: keep one continuous story."""
+    keep = [ln for ln in (body or "").split("\n") if not LABEL.match(ln)]
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(keep)).strip()
 
 def check(ep):
     try:
-        b = ep["body"]; opts = ep["poll_options"]
-        assert 200 < len(b.split()) < 900 and len(b) < 7500
+        ep["body"] = b = tidy(ep["body"])
+        opts = ep["poll_options"]
+        assert 250 < len(b.split()) < 800 and len(b) < 7500
         assert 2 <= len(opts) <= 4 and all(0 < len(o) <= 90 for o in opts) and 0 < len(ep["poll_question"]) <= 250
         assert ep["title"] and ep["summary"]
     except Exception: return False
@@ -99,7 +135,7 @@ def write_episode(s):
     votes = votes_text(s)
     for _ in range(3):
         try:
-            ep = json.loads(gemini(PROMPT.format(memory=memory[-6000:], votes=votes, n=s["episode"] + 1)))
+            ep = parse_json(gemini(PROMPT.format(memory=memory[-6000:], votes=votes, n=s["episode"] + 1)))
             if check(ep): return ep
         except Exception as e: print("write failed", e)
     return None
