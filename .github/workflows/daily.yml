@@ -32,8 +32,10 @@ jobs:
           ls -l fonts
       - name: Install ffmpeg (this runner image ships without it)
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
-      - name: Check ffmpeg can burn subtitles
+      - name: Check ffmpeg can burn subtitles and the watermark
         run: ffmpeg -hide_banner -filters | grep -q " ass " || (echo "ffmpeg here has no libass, captions would be skipped" && exit 1)
+      - name: Check ffmpeg can draw the watermark
+        run: ffmpeg -hide_banner -filters | grep -q drawtext || (echo "ffmpeg here has no drawtext, the watermark would be missing" && exit 1)
       - name: Run
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

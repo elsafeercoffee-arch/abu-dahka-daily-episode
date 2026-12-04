@@ -17,6 +17,7 @@ import urllib.parse
 sys.path.insert(0, "/downloads/series")
 import captions
 import characters
+import watermark
 import daily_v12 as d
 import geminivoice
 
@@ -165,8 +166,10 @@ def render_clip(joke, audio, out, workdir):
     ass = os.path.abspath(os.path.join(workdir, "joke.ass"))
     joke_ass(joke, total, ass)
     fonts = os.path.abspath(captions.FONT_DIR)
+    wmfrag = watermark.chain(workdir)
+    wm = ("," + wmfrag) if wmfrag else ""
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", clip, "-i", audio,
-                    "-filter_complex", f"[0:v]ass={ass}:fontsdir={fonts}[v]",
+                    "-filter_complex", f"[0:v]ass={ass}:fontsdir={fonts}{wm}[v]",
                     "-map", "[v]", "-map", "1:a", "-t", f"{total:.2f}",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
                     "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",

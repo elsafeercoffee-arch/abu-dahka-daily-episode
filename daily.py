@@ -5,6 +5,7 @@ from OWNER_ID in a private chat are looked at (for /stop /start /status)."""
 import hashlib, json, os, re, sys, time, subprocess, urllib.request, urllib.error, urllib.parse, glob
 import captions
 import characters
+import watermark
 import geminivoice
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -253,6 +254,10 @@ def build(images, audio, segs, seg_files, out, workdir):
     captions.build_ass(segs, seg_files, total, os.path.join(workdir, "captions.ass"))
     fc += f";{prev}ass=captions.ass:fontsdir={captions.FONT_DIR}[vcap]"
     prev = "[vcap]"
+    wm = watermark.chain(workdir)
+    if wm:
+        fc += f";{prev}{wm}[vwm]"
+        prev = "[vwm]"
     args += ["-filter_complex", fc, "-map", prev, "-map", f"{n}:a",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
              "-c:a", "aac", "-b:a", "96k", "-shortest", "-movflags", "+faststart", out]
