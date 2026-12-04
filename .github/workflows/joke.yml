@@ -1,0 +1,56 @@
+name: joke-clips
+on:
+  schedule:
+    - cron: "30 7 * * *"    # 09:30 Cairo
+    - cron: "0 12 * * *"    # 14:00 Cairo
+    - cron: "30 17 * * *"   # 19:30 Cairo
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "ignore the slot window (owner testing)"
+        default: "no"
+      dry:
+        description: "render and gate, post nothing"
+        default: "no"
+permissions:
+  contents: write
+concurrency: joke-clips
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Arabic caption font
+        run: |
+          mkdir -p fonts
+          curl -fsSL -o "fonts/NotoNaskhArabic[wght].ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf" || true
+          curl -fsSL -o "fonts/Amiri-Regular.ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf" || true
+          ls -l fonts
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Check ffmpeg can burn subtitles
+        run: ffmpeg -hide_banner -filters | grep -q " ass " || (echo "no libass" && exit 1)
+      - name: Run
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          IMAGE_SECRET: ${{ secrets.IMAGE_SECRET }}
+          IMAGE_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/image
+          TTS_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/tts
+          CHANNEL: "@mros_official"
+          OWNER_ID: "6062657045"
+          FONTS_SRC: fonts
+          FORCE: ${{ github.event.inputs.force }}
+          DRY: ${{ github.event.inputs.dry }}
+        run: python joke_daily.py
+      - name: Save state
+        run: |
+          git config user.name "episode-bot"
+          git config user.email "episode-bot@users.noreply.github.com"
+          git add -A || true
+          git diff --cached --quiet || (git commit -m "joke state" && (git pull --rebase --autostash origin main && git push || (sleep 5 && git pull --rebase --autostash origin main && git push) || true))

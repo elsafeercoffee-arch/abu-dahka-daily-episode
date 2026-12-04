@@ -1,0 +1,130 @@
+"""Three joke clips a day (09:30, 14:00, 19:30 Cairo): one joke, spoken in the approved
+voice, burned captions, loud audio, and the same gate an episode passes. A joke that fails
+the gate is never posted: the slot is skipped and the owner is told why."""
+import json, os, subprocess, sys, time
+
+import daily as d
+import jokeclip as jc
+
+STATE = "jokes_state.json"
+REGISTRY = jc.JOKE_REGISTRY
+POOL = "jokes_pool.txt"
+SLOTS = [(9, 30), (14, 0), (19, 30)]
+WINDOW = 25          # minutes after a slot that still counts as that slot
+CUTOFF_MIN = 40      # no joke posts inside the last 40 minutes before the 21:00 episode
+LINE = "© Copyright Sovereign_Master architect 01102144466"
+
+PROMPT = """اكتب نكتة مصرية بلدي واحدة قصيرة، من 20 لـ 40 كلمة، بالفصحى المصرية العامية (لهجة القاهرة)،
+تضحك بصوت عالي، من غير إيحاءات ولا سياسة ولا دين ولا شتيمة ولا كلام عن أشخاص حقيقيين.
+لازم يكون فيها موقف وردّ غير متوقع. اكتب النكتة بس، من غير مقدمة ولا شرح.
+رجّع JSON بالشكل: {"joke": "النكتة"}"""
+
+
+def cairo_now():
+    return time.gmtime(time.time() + 2 * 3600)
+
+
+def slot_key():
+    t = cairo_now()
+    mins = t.tm_hour * 60 + t.tm_min
+    for h, m in SLOTS:
+        start = h * 60 + m
+        if start <= mins <= start + WINDOW:
+            return "%04d-%02d-%02d-%02d%02d" % (t.tm_year, t.tm_mon, t.tm_mday, h, m)
+    return ""
+
+
+def load_json(p, default):
+    try:
+        return json.load(open(p, encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def gen_joke():
+    for _ in range(2):
+        try:
+            raw = d.gemini(PROMPT)
+            j = (json.loads(raw) or {}).get("joke", "").strip()
+        except Exception as e:
+            print("writer failed:", str(e)[:120], flush=True)
+            continue
+        if not j or not (15 <= len(j.split()) <= 60):
+            continue
+        if d.msa_hits(j) > 1:
+            print("writer returned MSA, retry", flush=True)
+            continue
+        return j
+    return ""
+
+
+def from_pool():
+    used = {x.get("sha") for x in load_json(REGISTRY, {"jokes": []}).get("jokes", [])}
+    import hashlib
+    for j in [x.strip() for x in open(POOL, encoding="utf-8").read().split("\n\n") if x.strip()]:
+        if hashlib.sha256(jc._norm(j).encode()).hexdigest() not in used:
+            return j
+    return ""
+
+
+def main():
+    dry = os.environ.get("DRY") == "1"
+    force = os.environ.get("FORCE") == "yes"
+    slot = slot_key()
+    if not force and not slot:
+        print("not a joke slot, nothing to do", flush=True)
+        return
+    st = load_json(STATE, {})
+    day = time.strftime("%Y-%m-%d", cairo_now())
+    if not force and st.get("last_slot") == slot:
+        print("slot already done:", slot, flush=True)
+        return
+    t = cairo_now()
+    if not force and (t.tm_hour == 20 and t.tm_min >= 20):
+        print("too close to the episode, skip", flush=True)
+        return
+
+    joke = gen_joke() or from_pool()
+    if not joke:
+        print("no joke available", flush=True)
+        return
+    work = "/tmp/jokeday"
+    out = os.path.join(work, "out")
+    os.makedirs(os.path.join(work, "c0"), exist_ok=True)
+    os.makedirs(out, exist_ok=True)
+    print("JOKE", joke, flush=True)
+
+    files, _ = jc.speak_jokes([joke], work)
+    model = open(os.path.join(work, "tts_model.txt")).read().strip()
+    clip = os.path.join(out, "joke.mp4")
+    jc.render_clip(joke, files[0], clip, os.path.join(work, "c0"))
+    ok, why, info = jc.joke_gate(clip, joke, os.path.join(work, "c0", "joke.ass"), model,
+                                 registry_path=REGISTRY)
+    print("GATE", ok, why, info.get("match"), info.get("max_gap"), info.get("model"), flush=True)
+    if not ok:
+        with open("joke_holds.log", "a", encoding="utf-8") as f:
+            f.write("%s\t%s\t%s\n" % (time.strftime("%Y-%m-%d %H:%M"), why, joke[:80]))
+        if not dry:
+            try:
+                d.dm("نكتة %02d:%02d اتلغت ومش هتتنشر.\nالسبب: %s\nالوقت المتبقي للحلقة: %d دقيقة"
+                     % (t.tm_hour, t.tm_min, why, max(0, (21 * 60) - (t.tm_hour * 60 + t.tm_min))))
+            except Exception as e:
+                print("dm failed:", str(e)[:100], flush=True)
+        return
+
+    cap = "😂 نكتة اليوم\n\n%s\n\n%s" % (joke, LINE)
+    if dry:
+        print("DRY: would post", clip, "|", cap[:80], flush=True)
+        return
+    d.tg_video(clip, cap)
+    jc.register_joke(joke, info, registry_path=REGISTRY)
+    st["last_slot"] = slot or day
+    st.setdefault("days", {}).setdefault(day, []).append({"at": time.strftime("%H:%M"), "joke": joke,
+                                                          "model": model, "match": info.get("match"),
+                                                          "max_gap": info.get("max_gap")})
+    json.dump(st, open(STATE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print("POSTED", slot or day, flush=True)
+
+
+if __name__ == "__main__":
+    main()

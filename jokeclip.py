@@ -49,13 +49,28 @@ def fetch_image(prompt, path):
         return False
 
 
-def speak_jokes(jokes, workdir):
-    """One TTS request for all jokes, then cut them apart by the pauses between them."""
-    lines = [("الراوي", j) for j in jokes]
-    text = "\n\n".join(j for j in jokes)
+CHUNK_WORDS = 150
+
+
+def _chunk_jokes(jokes, limit=CHUNK_WORDS):
+    """One request cannot carry too much text (the TTS returns SAFETY with no audio),
+    so jokes go out in batches of about 150 words."""
+    out, cur, n = [], [], 0
+    for j in jokes:
+        w = len(j.split())
+        if cur and n + w > limit:
+            out.append(cur); cur, n = [], 0
+        cur.append(j); n += w
+    if cur:
+        out.append(cur)
+    return out
+
+
+def _speak_batch(jokes, workdir):
+    text = "\n\n".join(jokes)
     payload = {"text": text, "voice": geminivoice.VOICE_NARRATOR,
                "style": ("Read exactly the text below, word for word, in warm colloquial Cairene "
-                         "Egyptian Arabic. Do not add, invent, improvise, repeat or continue anything. "
+                         "Egyptian Arabic. Do not add, invent, improvise or continue anything. "
                          "Read each line once, in order, with a long pause between jokes.")}
     body = json.dumps(payload, ensure_ascii=False).encode()
     req = urllib.request.Request(WORKER + "/tts", data=body,
@@ -65,10 +80,29 @@ def speak_jokes(jokes, workdir):
     with urllib.request.urlopen(req, timeout=300) as r:
         served = r.headers.get("x-tts-model") or ""
         j = json.load(r)
-    raw = geminivoice._decode_audio(j, workdir)
+    return geminivoice._decode_audio(j, workdir), served
+
+
+def speak_jokes(jokes, workdir):
+    """Batched TTS, then cut each batch apart by the pauses between jokes.
+    Refuses a mixed model across batches: one voice per set of clips."""
+    os.makedirs(workdir, exist_ok=True)
+    files, models = [], []
+    for bi, batch in enumerate(_chunk_jokes(jokes)):
+        bdir = os.path.join(workdir, "b%02d" % bi)
+        os.makedirs(bdir, exist_ok=True)
+        raw, served = _speak_batch(batch, bdir)
+        models.append(served)
+        with open(os.path.join(bdir, "tts_model.txt"), "w") as f:
+            f.write(served)
+        files += cut_jokes(raw, batch, bdir)
+    if len(set(models)) > 1:
+        raise RuntimeError("mixed tts models across batches: %s" % models)
+    model = models[0] if models else ""
     with open(os.path.join(workdir, "tts_model.txt"), "w") as f:
-        f.write(served)
-    return raw, lines
+        f.write(model)
+    print("TTS batches=%d model=%s" % (len(models), model), flush=True)
+    return files, [("الراوي", j) for j in jokes]
 
 
 def cut_jokes(raw, jokes, workdir):
@@ -136,8 +170,93 @@ def render_clip(joke, audio, out, workdir):
                     "-filter_complex", f"[0:v]ass={ass}:fontsdir={fonts}[v]",
                     "-map", "[v]", "-map", "1:a", "-t", f"{total:.2f}",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+                    "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
                     "-c:a", "aac", "-b:a", "128k", out], check=True)
     return out
+
+
+APPROVED_MODEL = "gemini-3.1-flash-tts-preview"
+JOKE_REGISTRY = "jokes_seen.json"
+
+
+def _norm(t):
+    import re
+    t = re.sub(r"[^\w\u0600-\u06FF\s]", " ", t or "")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _stt(path):
+    with open(path, "rb") as f:
+        audio = f.read()
+    req = urllib.request.Request(WORKER + "/stt", data=audio,
+                                 headers={"content-type": "audio/mpeg",
+                                          "user-agent": "abu-dahka-daily/1.0",
+                                          "x-image-secret": IMAGE_SECRET})
+    with urllib.request.urlopen(req, timeout=180) as r:
+        return json.load(r)
+
+
+def _max_gap(path):
+    out = subprocess.run(["ffmpeg", "-v", "info", "-i", path, "-af",
+                          "silencedetect=n=-35dB:d=0.5", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    import re
+    st = [float(x) for x in re.findall(r"silence_start: (-?[0-9.]+)", out)]
+    en = [float(x) for x in re.findall(r"silence_end: ([0-9.]+)", out)]
+    gaps = [e - t for t, e in zip(st, en)]
+    return round(max(gaps), 2) if gaps else 0.0
+
+
+def joke_gate(clip, joke, ass_path, model, registry_path=JOKE_REGISTRY):
+    """(ok, reason, info). Same bar as an episode: approved voice and model, Arabic,
+    matches the joke, no dead air, captions present, never a repeat of a published joke."""
+    reasons = []
+    if model != APPROVED_MODEL:
+        reasons.append("الموديل %s مش المعتمد" % (model or "؟"))
+    if not os.path.exists(ass_path) or "Dialogue:" not in open(ass_path, encoding="utf-8").read():
+        reasons.append("الكابشن مش موجود")
+    gap = _max_gap(clip)
+    if gap > 2.0:
+        reasons.append("سكوت %.1f ثانية" % gap)
+    try:
+        t = _stt(clip)
+    except Exception as e:
+        return False, "الترانسكريبت فشل: " + str(e)[:80], {}
+    lang = (t.get("language") or "").lower()
+    if not (lang.startswith("arab") or lang == "ar"):
+        reasons.append("اللغة %s" % (t.get("language") or "؟"))
+    want = set(w for w in _norm(joke).split() if len(w) > 2)
+    got = set(_norm(t.get("text")).split())
+    match = round(len(want & got) / max(1, len(want)), 2)
+    if match < 0.5:
+        reasons.append("الترانسكريبت مش مطابق (%.2f)" % match)
+    try:
+        reg = json.load(open(registry_path, encoding="utf-8"))
+    except Exception:
+        reg = {"jokes": []}
+    import hashlib
+    h = hashlib.sha256(_norm(joke).encode()).hexdigest()
+    for old in reg.get("jokes", []):
+        if old.get("sha") == h:
+            reasons.append("نفس النكتة اتنشرت قبل كده")
+            break
+        a = set(_norm(joke).split()); b = set(_norm(old.get("text")).split())
+        if a and b and len(a & b) / max(1, min(len(a), len(b))) > 0.8:
+            reasons.append("النكتة قريبة جدًا من نكتة قديمة")
+            break
+    info = {"language": t.get("language"), "match": match, "max_gap": gap,
+            "model": model, "sha": h, "text": (t.get("text") or "")[:300]}
+    return (not reasons), "؛ ".join(reasons), info
+
+
+def register_joke(joke, info, registry_path=JOKE_REGISTRY):
+    try:
+        reg = json.load(open(registry_path, encoding="utf-8"))
+    except Exception:
+        reg = {"jokes": []}
+    reg.setdefault("jokes", []).append({"text": joke, "sha": info.get("sha"),
+                                        "at": time.strftime("%Y-%m-%d %H:%M")})
+    json.dump(reg, open(registry_path, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
 
 
 def main():
@@ -148,12 +267,31 @@ def main():
     jokes = [j.strip() for j in open(jokes_file, encoding="utf-8").read().split("\n\n") if j.strip()]
     if not jokes:
         raise SystemExit("no jokes")
-    raw, _ = speak_jokes(jokes, work)
-    files = cut_jokes(raw, jokes, work)
+    files, _ = speak_jokes(jokes, work)
     made = []
+    model = ""
+    try:
+        model = open(os.path.join(work, "tts_model.txt")).read().strip()
+    except Exception:
+        pass
     for i, (j, a) in enumerate(zip(jokes, files)):
+        cw = os.path.join(work, f"c{i}")
         out = os.path.join(outdir, f"joke_{i:02d}.mp4")
-        render_clip(j, a, out, os.path.join(work, f"c{i}"))
+        render_clip(j, a, out, cw)
+        ok, why, info = joke_gate(out, j, os.path.join(cw, "joke.ass"), model)
+        print("GATE", out, ok, why, info.get("match"), info.get("max_gap"), flush=True)
+        if not ok:
+            held = os.path.join(outdir, f"HELD_joke_{i:02d}.mp4")
+            os.replace(out, held)
+            print("HELD", held, why, flush=True)
+            try:
+                with open(os.path.join(os.path.dirname(os.path.abspath(outdir)), "joke_holds.log"), "a",
+                          encoding="utf-8") as lf:
+                    lf.write("%s\t%s\t%s\n" % (time.strftime("%Y-%m-%d %H:%M"), why, j[:80]))
+            except Exception:
+                pass
+            continue
+        register_joke(j, info)
         made.append((out, round(dur(out), 2), j[:60]))
         print("OUT", out, round(dur(out), 2), flush=True)
     json.dump(made, open(os.path.join(work, "made.json"), "w"), ensure_ascii=False, indent=1)
