@@ -516,11 +516,21 @@ def write_episode(s, ser, n):
         except Exception as e: print("write failed", e)
     return None
 
-def backup(s):
+def backup(s, n=None):
+    """Only a backup written for this exact episode number may be used, so a fallback can
+    never publish a script that belongs to another point in the chain."""
     for f in sorted(glob.glob("backup_*.json")):
-        if f not in s["backup_used"]:
-            s["backup_used"].append(f)
-            return json.load(open(f, encoding="utf-8"))
+        if f in s["backup_used"]:
+            continue
+        try:
+            ep = json.load(open(f, encoding="utf-8"))
+        except Exception:
+            continue
+        if n is not None and int(ep.get("chain") or -1) != int(n):
+            print("backup %s skipped: written for episode %s, need %s" % (f, ep.get("chain"), n), flush=True)
+            continue
+        s["backup_used"].append(f)
+        return ep
     return None
 
 LINES = [
@@ -769,9 +779,19 @@ def main():
     ep = write_episode(s, ser, n) if KEY else None
     used_backup = False
     if not ep:
-        ep = backup(s); used_backup = True
+        ep = backup(s, n); used_backup = True
     if not ep:
         dm("مفيش حلقة النهاردة: الكتابة فشلت ومفيش حلقات احتياطي. محتاج تبص."); save_state(s); return
+    # duplicate guard runs before anything is published, video or text: a repeat must not
+    # reach the channel through the text fallback either
+    try:
+        dok, dnote = duplicate_check(ep, n, ep.get("body") or "", ser)
+    except Exception as e:
+        dok, dnote = True, "dup check failed: " + str(e)[:80]
+    print("pre-publish duplicate check:", dok, dnote, flush=True)
+    if not dok:
+        dm("الحلقة %d ماتنشرتش: %s. مفيش تكرار على القناة." % (n, dnote))
+        save_state(s); return
     # media first: the channel gets a video, not a text dump
     path = None
     if os.environ.get("MEDIA", "on") == "on":
