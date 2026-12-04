@@ -5,13 +5,30 @@ jobs:
   post:
     runs-on: ubuntu-latest
     steps:
-      - name: Post QR
+      - name: Diagnose
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
-          curl -sS --fail "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendPhoto" \
-            -d chat_id=@mros_official \
-            --data-urlencode "photo=https://raw.githubusercontent.com/elsafeercoffee-arch/abu-dahka-daily-episode/main/1-qr.png" \
-            --data-urlencode "caption=© Copyright Sovereign_Master architect
-          01102144466
-          امسح الكود للاتصال" | python3 -c "import sys,json; r=json.load(sys.stdin); print('ok', r['ok'], 'message_id', r['result']['message_id'])"
+          python3 - <<'PY'
+          import json, os, urllib.request
+          T = os.environ["TELEGRAM_BOT_TOKEN"]
+          def call(m, **p):
+              req = urllib.request.Request("https://api.telegram.org/bot" + T + "/" + m, data=json.dumps(p).encode(), headers={"Content-Type": "application/json"})
+              try:
+                  return json.load(urllib.request.urlopen(req, timeout=30))
+              except Exception as e:
+                  try: return json.load(e)
+                  except Exception: return {"ok": False, "description": "request failed"}
+          me = call("getMe")
+          print("bot", me.get("result", {}).get("username"), me.get("result", {}).get("id"))
+          bid = me["result"]["id"]
+          cm = call("getChatMember", chat_id="@mros_official", user_id=bid)
+          r = cm.get("result", {})
+          print("status", r.get("status"), {k: v for k, v in r.items() if k.startswith("can_")})
+          ch = call("getChat", chat_id="@mros_official")
+          c = ch.get("result", {})
+          print("chat", c.get("title"), "| desc:", c.get("description"))
+          pm = c.get("pinned_message")
+          print("pinned:", (pm or {}).get("message_id"), "photo" if pm and pm.get("photo") else "")
+          print("linked_chat", c.get("linked_chat_id"))
+          PY
