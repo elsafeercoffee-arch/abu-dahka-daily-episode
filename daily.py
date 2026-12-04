@@ -548,7 +548,7 @@ LINES = [
     "كل ❤️ بتفرق معانا، وكل شير بيجيب لنا ناس جداد يضحكوا معاك. t.me/mros_official",
 ]
 
-def post(ep, n):
+def post(ep, n):  # unused: no episode publishes as text any more
     line = LINES[(n - 1) % len(LINES)]
     text = f'🎬 الحلقة {n}: {ep["title"]}\n\n{ep["body"]}\n\n{line}\n\n© Copyright Sovereign_Master architect 01102144466'
     for i in range(0, len(text), 4000): tg("sendMessage", chat_id=CHANNEL, text=text[i:i + 4000])
@@ -751,6 +751,45 @@ def voice_gate(video, workdir, ep, n, s):
         return False, "الموديل اللي نطّق الحلقة مختلف عن اللي وافقت عليه (%s). الفيديو محتجز." % stamp
     return True, ""
 
+def fail_no_publish(stage, reason, s, n=None):
+    """No text fallback: if the video cannot go out, nothing publishes and the owner hears
+    immediately, with how long is left before 21:00."""
+    now = datetime.now(CAIRO)
+    left = 21 * 60 - (now.hour * 60 + now.minute)
+    line = "%s stage=%s n=%s left=%smin reason=%s" % (
+        now.strftime("%Y-%m-%d %H:%M"), stage, n, left, str(reason)[:300])
+    print("NO PUBLISH:", line, flush=True)
+    try:
+        with open("voice_check.log", "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+    try:
+        ser = load_series(s)
+        ser["last_failure"] = {"date": now.strftime("%Y-%m-%d"), "stage": stage,
+                               "reason": str(reason)[:300], "minutes_left": left, "episode": n}
+        save_series(ser)
+    except Exception:
+        pass
+    if left > 0:
+        when = "فاضل %d دقيقة على 9 بالليل" % left
+    else:
+        when = "الوقت عدّى 9 بالليل بـ %d دقيقة" % (-left)
+    # tell him once per stage per day: the publish window retries every 20 minutes, and a
+    # repeated DM adds noise without adding information
+    told = s.setdefault("fail_dm", {"date": now.strftime("%Y-%m-%d"), "stages": []})
+    if told.get("date") != now.strftime("%Y-%m-%d"):
+        told["date"] = now.strftime("%Y-%m-%d")
+        told["stages"] = []
+    if stage not in told["stages"]:
+        told["stages"].append(stage)
+        try:
+            dm("⚠️ حلقة النهاردة ما نزلتش.\nالمرحلة: %s\nالسبب: %s\n%s.\nمفيش نشر نص بدل الفيديو، ومفيش تكرار."
+               % (stage, str(reason)[:300], when))
+        except Exception:
+            pass
+    save_state(s)
+
 def main():
     s = load_state()
     ser = load_series(s)
@@ -787,7 +826,8 @@ def main():
     if not ep:
         ep = backup(s, n); used_backup = True
     if not ep:
-        dm("مفيش حلقة النهاردة: الكتابة فشلت ومفيش حلقات احتياطي. محتاج تبص."); save_state(s); return
+        fail_no_publish("script", "الكتابة فشلت ومفيش نسخة احتياطية صالحة", s, n)
+        return
     # duplicate guard runs before anything is published, video or text: a repeat must not
     # reach the channel through the text fallback either
     try:
@@ -796,8 +836,8 @@ def main():
         dok, dnote = True, "dup check failed: " + str(e)[:80]
     print("pre-publish duplicate check:", dok, dnote, flush=True)
     if not dok:
-        dm("الحلقة %d ماتنشرتش: %s. مفيش تكرار على القناة." % (n, dnote))
-        save_state(s); return
+        fail_no_publish("duplicate", dnote, s, n)
+        return
     # media first: the channel gets a video, not a text dump
     path = None
     if os.environ.get("MEDIA", "on") == "on":
@@ -817,7 +857,11 @@ def main():
             allowed, gate_note = False, "بوابة الصوت وقعت: " + str(e)[:120]
         if not allowed:
             video_ready = False
-    kind = "video" if video_ready else "text"   # a ready video always wins; text only when media is missing
+    if not video_ready:
+        fail_no_publish("video" if path else "render",
+                        gate_note or "الفيديو مش جاهز", s, n)
+        return
+    kind = "video"
 
     # land at 21:00, not before
     if not FORCE and late_min < 0:
@@ -827,19 +871,16 @@ def main():
     line = LINES[(n - 1) % len(LINES)]
     cap = f'🎬 الحلقة {n}: {ep["title"]}\n\n{line}\n\n© Copyright Sovereign_Master architect 01102144466'
     try:
-        if kind == "video":
-            try:
-                tg_video(path, cap)
-            except Exception as e:
-                print("video send failed, falling back to text:", str(e)[:200])
-                kind = "text"
-        if kind == "text":
-            post(ep, n)
-        else:
-            s["poll_msg_id"] = tg("sendPoll", chat_id=CHANNEL, question=ep["poll_question"],
-                                  options=ep["poll_options"], is_anonymous=True)["message_id"]
+        try:
+            tg_video(path, cap)
+        except Exception as e:
+            fail_no_publish("send", "إرسال الفيديو فشل: " + str(e)[:200], s, n)
+            return
+        s["poll_msg_id"] = tg("sendPoll", chat_id=CHANNEL, question=ep["poll_question"],
+                              options=ep["poll_options"], is_anonymous=True)["message_id"]
     except Exception as e:
-        dm(f"النشر فشل: {e}"); save_state(s); return
+        fail_no_publish("send", "النشر فشل: " + str(e)[:200], s, n)
+        return
 
     s["episode"] = n; s["last_post_date"] = today; s["last_post_kind"] = kind
     # persist the chain: number, the ending the next episode starts from, storyline, episodes list
@@ -863,11 +904,8 @@ def main():
         dm(f"حلقة {n} نزلت متأخرة {late_min} دقيقة عن 9 بالليل.")
     if used_backup:
         dm(f"حلقة {n} نزلت من الاحتياطي. باقي {len(glob.glob('backup_*.json')) - len(s['backup_used'])}.")
-    if kind == "text" and os.environ.get("MEDIA", "on") == "on":
-        if gate_note:
-            dm(f"حلقة {n}: {gate_note}\nالترانسكريبت في voice_check.log")
-        else:
-            dm(f"حلقة {n} نزلت نص بس: الفيديو مش جاهز. محتاج تبص على اللوج.")
+    if used_backup:
+        dm("الحلقة %d نزلت من نسخة احتياطية. الترانسكريبت في voice_check.log." % n)
     save_state(s)
 
 if __name__ == "__main__": main()
