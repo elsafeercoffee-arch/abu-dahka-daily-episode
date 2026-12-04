@@ -1,7 +1,7 @@
 name: daily-episode
 on:
   schedule:
-    - cron: "0 18,19 * * *"   # script only posts when it is 21:xx in Cairo
+    - cron: "0 18,19,20,21 * * *"   # 20:00/21:00/22:00/23:00 Cairo; script posts once per day, window 21:00-23:15 Cairo
   workflow_dispatch:
     inputs:
       force:
