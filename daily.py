@@ -595,6 +595,19 @@ def verify_voice(video, workdir, ep, n):
     out["ok"] = True
     return out
 
+def captions_ok(workdir, segs):
+    """Captions must exist and cover every spoken line. Missing or empty captions hold the video."""
+    p = os.path.join(workdir, "captions.ass")
+    if not os.path.exists(p):
+        return False, "captions file missing"
+    try:
+        ev = [l for l in open(p, encoding="utf-8").read().splitlines() if l.startswith("Dialogue:")]
+    except Exception as e:
+        return False, "captions unreadable: " + str(e)[:60]
+    if len(ev) < len(segs):
+        return False, "captions cover %d of %d lines" % (len(ev), len(segs))
+    return True, "%d caption events" % len(ev)
+
 def voice_gate(video, workdir, ep, n, s):
     """(allowed, note). The video goes out only on a verified, approved voice."""
     v = verify_voice(video, workdir, ep, n)
@@ -609,6 +622,9 @@ def voice_gate(video, workdir, ep, n, s):
         pass
     if not v["ok"]:
         return False, "فيديو النهاردة محتجز: " + v["reason"]
+    cok, cnote = captions_ok(workdir, segments(ep, n))
+    if not cok:
+        return False, "فيديو النهاردة محتجز: " + cnote
     if not s.get("voice_approved"):
         return False, "الصوت اتأكد إنه عربي، بس محتاج موافقتك مرة واحدة قبل النشر. الفيديو محتجز."
     if s.get("voice_stamp") != stamp:
