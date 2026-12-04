@@ -15,7 +15,10 @@ import time
 import urllib.error
 import urllib.request
 
-MODEL = os.environ.get("GEMINI_TTS_MODEL", "gemini-3.1-flash-tts-preview")
+MODELS = [m.strip() for m in os.environ.get(
+    "GEMINI_TTS_MODELS",
+    "gemini-3.1-flash-tts-preview,gemini-3.8-flash-lite-tts,gemini-2.5-flash-preview-tts"
+).split(",") if m.strip()]
 VOICE_NARRATOR = os.environ.get("GEMINI_TTS_VOICE", "Charon")
 VOICE_FAMILY = os.environ.get("GEMINI_TTS_VOICE2", "Iapetus")
 GAP = 0.3                     # the silence between lines, same as the edge-tts path
@@ -60,27 +63,35 @@ def speak_episode(lines, workdir):
         if spk not in speakers:
             speakers.append(spk)
     speakers = speakers[:2] or ["الراوي"]
-    voice_of = {speakers[0]: VOICE_NARRATOR}
-    if len(speakers) > 1:
-        voice_of[speakers[1]] = VOICE_FAMILY
-    svc = [{"speaker": s, "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": v}}}
-           for s, v in voice_of.items()]
+    if len(speakers) == 1:                     # one voice: plain single-speaker request
+        body_text = "\n".join(txt for _, txt in lines)
+        speech = {"voiceConfig": {"prebuiltVoiceConfig": {"voiceName": VOICE_NARRATOR}}}
+    else:
+        voice_of = {speakers[0]: VOICE_NARRATOR, speakers[1]: VOICE_FAMILY}
+        svc = [{"speaker": s, "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": v}}}
+               for s, v in voice_of.items()]
+        speech = {"multiSpeakerVoiceConfig": {"speakerVoiceConfigs": svc}}
     body = {"contents": [{"parts": [{"text": STYLE + "\n\n" + body_text}]}],
-            "generationConfig": {"responseModalities": ["AUDIO"],
-                                 "speechConfig": {"multiSpeakerVoiceConfig": {"speakerVoiceConfigs": svc}}}}
+            "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": speech}}
     last = ""
-    for key in _keys():
+    for model in MODELS:
+      for key in _keys():
         for attempt in range(3):
-            j = _post(MODEL, body, key)
+            j = _post(model, body, key)
             if "error" in j:
                 last = str(j["error"].get("message"))[:160]
                 code = j["error"].get("code")
-                print(f"  gemini tts {code}: {last}", flush=True)
+                print(f"  gemini tts {model} {code}: {last}", flush=True)
                 if code == 429:
-                    break                      # this key/model is done for the day
+                    break                      # this model/key pair is done for the day
                 time.sleep(4 * (attempt + 1))
                 continue
-            part = j["candidates"][0]["content"]["parts"][0]
+            try:
+                part = j["candidates"][0]["content"]["parts"][0]
+            except (KeyError, IndexError):
+                print("  gemini tts: empty answer", json.dumps(j)[:200], flush=True)
+                time.sleep(3)
+                continue
             data = part.get("inlineData") or part.get("inline_data")
             pcm = base64.b64decode(data["data"])
             raw = os.path.join(workdir, "tts_raw.pcm")
