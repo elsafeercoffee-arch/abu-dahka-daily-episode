@@ -10,7 +10,12 @@ TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 KEY = os.environ.get("GEMINI_API_KEY", "")
 CHANNEL = os.environ["CHANNEL"]
 OWNER = int(os.environ["OWNER_ID"])
-MODEL = os.environ.get("GEMINI_MODEL", "gemini-3.5-flash")  # 2.5-flash was retired for new API keys
+# Free tier allows 20 generate-content requests per day PER MODEL, so a 429 on one model is not a dead run:
+# walk the chain until a model answers. 2.5-flash was retired for new API keys.
+MODELS = [m.strip() for m in os.environ.get(
+    "GEMINI_MODELS",
+    "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.8-flash,gemini-3.7-flash").split(",") if m.strip()]
+MODEL = MODELS[0]
 FORCE = os.environ.get("FORCE", "no") == "yes"
 CAIRO = ZoneInfo("Africa/Cairo")
 
@@ -264,21 +269,40 @@ def owner_commands(s):
         elif t.startswith("/status"):
             dm(f"الحالة: {'متوقف' if s['paused'] else 'شغال'} | آخر حلقة رقم {s['episode']} | آخر نشر {s['last_post_date'] or 'لسه'}")
 
+def _call(prompt, json_mode=False):
+    """Try each model in the chain; a per-day quota error on one model moves to the next."""
+    last = None
+    for m in MODELS:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
+        body = {"contents": [{"parts": [{"text": prompt}]}]}
+        if json_mode:
+            body["generationConfig"] = {"temperature": 1.0, "responseMimeType": "application/json"}
+        req = urllib.request.Request(url, data=json.dumps(body).encode(),
+            headers={"Content-Type": "application/json", "x-goog-api-key": KEY})
+        try:
+            with urllib.request.urlopen(req, timeout=75) as r:
+                return json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
+        except urllib.error.HTTPError as e:
+            last = e
+            print("model", m, "failed", e.code)
+            if e.code not in (429, 500, 503): break
+        except Exception as e:
+            last = e
+            print("model", m, "failed", str(e)[:120])
+    raise last if last else RuntimeError("no model")
+
 def gemini(prompt):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
-    body = {"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"temperature": 1.0, "responseMimeType": "application/json"}}
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "x-goog-api-key": KEY})
-    with urllib.request.urlopen(req, timeout=90) as r:
-        return json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
+    return _call(prompt, json_mode=True)
 
 def gemini_text_safe(prompt):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{MODEL}:generateContent"
-    body = {"contents": [{"parts": [{"text": prompt}]}]}
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json", "x-goog-api-key": KEY})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
+    return _call(prompt, json_mode=False)
 
-PROMPT = """أنت كاتب كوميديا مصري محترف، بتكتب سيتكوم نصي اسمه «عيلة أبو ضحكة». شغلتك تخلي الناس تضحك بصوت عالي، مش تكتب مواقف لطيفة.
+PROMPT = """أنت كاتب كوميديا مصري بلدي، بتكتب سيتكوم نصي اسمه «عيلة أبو ضحكة». شغلتك تخلي الناس تضحك بصوت عالي، وبكلامهم هو، مش بكلام مكتوب.
+
+اللغة (أهم حاجة): اكتب مصري بلدي زي ما الناس بتتكلم في الشارع والحواري والشوارع الشعبية. ممنوع فصحى خالص، وممنوع خليجي أو شامي.
+- استخدم طبيعي: يا عم، بص، طيب، خلاص، كده، برضه، خالص، مافيش، عشان، دلوقتي، لسه، إيه ده، إزاي، ليه، فين، قوي، شوية، على الآخر، ولا بلاش، يا ساتر، إيه الهبل ده، بجد، بالعافية، استنى، ماشي، عايز، هات، سيبك من، ما علينا، عالفكرة، ولا يهمك، ده غير إن، يعني إيه، يا خسارة، حاسب، كفاية، أيوه، لأ، أهو، كده كده.
+- ممنوع: ليس، لم يكن، سوف، هذا، هذه، الذي، التي، إنّ، كأنّ، لكن (قول بس)، جدًا (قول قوي)، أيضًا (قول كمان)، هل (قول هو/إيه)، كيف (قول إزاي)، لماذا (قول ليه)، عندما (قول لما)، الآن (قول دلوقتي)، أريد (قول عايز)، كثير (قول كتير)، هلق، شو، منيح، هيك.
+- كلام قصير ومقطّع زي الشارع: جملة أو اتنين في المرة، ومفيش جمل مترتبة طويلة.
 
 قواعد الكوميديا (أهم من أي حاجة تانية):
 1. الضحك بييجي من الشخصية مش من الموقف: كل شخصية عايزة حاجة صغيرة في المشهد وبتحاول تاخدها بطريقتها الغريبة، والتصادم بينهم هو الإفيه.
@@ -289,20 +313,19 @@ PROMPT = """أنت كاتب كوميديا مصري محترف، بتكتب سي
    - كريم: بيتكلم لغة بيزنس فاضية بثقة، وبيحوّل أي فشل لـ"خطة".
    - نونة: بتقول الحقيقة في سطر واحد وتقفل المشهد، وبتبص للكاميرا.
    - حنفي: بيجيب معلومة غلط بثقة تامة وبيأكدها برقم.
-4. لازم تستخدم على الأقل 4 من الأدوات دي: التصعيد (المشكلة تكبر لحد كارثة صغيرة مضحكة)، القاعدة التلاتة (تلات محاولات والتالتة أوحش)، التضليل (الجمهور فاكر حاجة وبيطلع العكس)، الكول باك (إفيه من أول الحلقة يرجع في الآخر أقوى)، الجناس والتلاعب بالكلام بالمصري، المبالغة في تفصيلة صغيرة.
+4. لازم تستخدم على الأقل 4 من الأدوات دي: التصعيد، القاعدة التلاتة (تلات محاولات والتالتة أوحش)، التضليل (الجمهور فاكر حاجة وبيطلع العكس)، الكول باك (إفيه من أول الحلقة يرجع في الآخر أقوى)، الجناس والتلاعب بالكلام بالمصري، المبالغة في تفصيلة صغيرة.
 5. كل مشهد يقفل ببنتشلاين. الحلقة تقفل بسطر أخير (بوينت) يخلي الواحد يضحك لوحده.
 6. ممنوع: شرح الإفيه، إفيهات قديمة مستهلكة، سخرية من الدين أو السياسة أو ناس حقيقيين أو الشكل أو المرض أو الأصل، شتيمة، أو أي كلام تعليمي.
-7. استخدم تفاصيل ملموسة: أرقام، أسعار، أسماء أجهزة وحاجات في البيت، أكل مصري، فواتير، موبايلات.
+7. تفاصيل ملموسة: أرقام، أسعار، أسماء أجهزة وحاجات في البيت، أكل مصري، فواتير، موبايلات.
 8. الحوار هو الحلقة. مفيش عناوين مشاهد ولا فواصل، القصة بتمشي متصلة.
 
-الشكل: قصة واحدة متصلة من أولها لآخرها، من غير أي عناوين مشاهد ولا كلمة "مشهد" ولا أرقام مشاهد ولا فواصل زي "***". الحلقة بتتحرك بمكان واحد أو اتنين على الأكثر، وبتبدأ في نص الكلام على طول. الحوار بصيغة "اسم الشخصية: الكلام". ممنوع أي وصف في أقواس إلا لو لازم جداً، وبحد أقصى سطرين قصيرين في الحلقة كلها.
+الشكل: قصة واحدة متصلة من أولها لآخرها، من غير أي عناوين مشاهد ولا كلمة "مشهد" ولا أرقام مشاهد ولا فواصل زي "***". المكان واحد أو اتنين على الأكثر، والحلقة تبدأ في نص الكلام على طول. الحوار بصيغة "اسم الشخصية: الكلام". ممنوع أي وصف في أقواس إلا لو لازم جداً، وبحد أقصى سطرين قصيرين في الحلقة كلها.
 
 الذاكرة:
 {memory}
 نتيجة تصويت الحلقة اللي فاتت (أرقام بس): {votes}
 رقم الحلقة: {n}
 رجّع JSON بالمفاتيح: title (عنوان مضحك قصير), body (نص الحلقة), summary (سطرين عن اللي حصل), poll_question, poll_options (3 اختيارات قصيرة لتكملة الحكاية)."""
-
 
 def parse_json(t):
     """Models sometimes wrap JSON in prose; take the outermost object."""
@@ -380,27 +403,23 @@ def post(ep, n):
 
 
 def tg_video(path, caption):
-    """Upload a video with supports_streaming. Multipart, stdlib only."""
+    """Upload the episode video with supports_streaming. Multipart, stdlib only."""
     boundary = "----abadahka" + str(int(time.time()))
     parts = []
-    for k, v in (("chat_id", CHANNEL), ("caption", caption[:1024]),
-                 ("supports_streaming", "true"), ("parse_mode", "")):
-        if not v:
-            continue
+    for k, v in (("chat_id", CHANNEL), ("caption", caption[:1024]), ("supports_streaming", "true")):
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="video"; filename="episode.mp4"\r\n'
                  f'Content-Type: video/mp4\r\n\r\n'.encode())
     parts.append(open(path, "rb").read())
     parts.append(f'\r\n--{boundary}--\r\n'.encode())
-    body = b"".join(parts)
-    req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/sendVideo", data=body,
+    req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/sendVideo", data=b"".join(parts),
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     with urllib.request.urlopen(req, timeout=180) as r:
         return json.load(r)["result"]
 
 def media(ep, n, line):
     """Best-effort media: 3 images + narration + Ken Burns MP4, posted AFTER the text post.
-    Never raises and never delays the text: every failure just means no video today."""
+    Never raises and never delays the text: any failure just means no video today."""
     if os.environ.get("MEDIA", "on") != "on":
         return
     try:
@@ -438,6 +457,6 @@ def main():
     if late_min > 30: dm(f"حلقة {n} نزلت متأخرة {late_min} دقيقة عن 9 بالليل.")
     if used_backup: dm(f"حلقة {n} نزلت من الاحتياطي. باقي {len(glob.glob('backup_*.json')) - len(s['backup_used'])}.")
     save_state(s)
-    media(ep, n, LINES[(n - 1) % len(LINES)])   # text is already posted and the dedupe guard is set
+    media(ep, n, LINES[(n - 1) % len(LINES)])   # text is posted and the dedupe guard is written first
 
 if __name__ == "__main__": main()
