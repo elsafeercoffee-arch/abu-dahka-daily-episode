@@ -30,6 +30,8 @@ jobs:
           curl -fsSL -o "fonts/NotoNaskhArabic[wght].ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf" || true
           curl -fsSL -o "fonts/Amiri-Regular.ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf" || true
           ls -l fonts
+      - name: Install ffmpeg (this runner image ships without it)
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
       - name: Check ffmpeg can burn subtitles
         run: ffmpeg -hide_banner -filters | grep -q " ass " || (echo "ffmpeg here has no libass, captions would be skipped" && exit 1)
       - name: Run
