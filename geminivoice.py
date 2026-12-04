@@ -83,7 +83,10 @@ def _speak_worker(payload, workdir):
     for attempt in range(3):
         try:
             with urllib.request.urlopen(req, timeout=300) as r:
+                served = r.headers.get("x-tts-model") or ""
                 j = json.load(r)
+            with open(os.path.join(workdir, "tts_model.txt"), "w") as f:
+                f.write(served)
             return _decode_audio(j, workdir)
         except urllib.error.HTTPError as e:
             last = f"worker {e.code} " + e.read().decode()[:120]
@@ -113,6 +116,8 @@ def speak_episode(lines, workdir):
         speech = {"multiSpeakerVoiceConfig": {"speakerVoiceConfigs": svc}}
     if WORKER_SECRET:
         payload = {"text": body_text}
+        if os.environ.get("GEMINI_TTS_MODELS"):
+            payload["models"] = MODELS
         if len(speakers) > 1:
             payload["speakers"] = [{"speaker": sp, "voice": v} for sp, v in voice_of.items()]
         else:

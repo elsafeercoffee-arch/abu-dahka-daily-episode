@@ -533,6 +533,71 @@ PREP_MIN = -40       # start writing/rendering 40 min before 21:00 Cairo
 LATE_MAX = 135       # last chance to post at all (23:15 Cairo)
 FALLBACK_MIN = 20    # media not ready by 21:20 -> post the text so the night is not missed
 
+# ---------- publish gate: no video until the voice is verified and approved ----------
+APPROVED_VOICE = os.environ.get("APPROVED_VOICE", "Charon")
+STT_URL = os.environ.get("TTS_ENDPOINT", "https://abu-dahka-bot.elsafeercoffee.workers.dev/tts").replace("/tts", "/stt")
+
+def _spoken_text(ep, n):
+    return " ".join(clean(t) for _, t in segments(ep, n))
+
+def verify_voice(video, workdir, ep, n):
+    """Transcribe the finished narration and check it is the Egyptian script we wrote."""
+    out = {"ok": False, "reason": "", "language": "", "text": "", "model": "", "match": 0.0}
+    try:
+        mp3 = os.path.join(workdir, "verify.mp3")
+        sh(["ffmpeg", "-y", "-v", "error", "-i", video, "-vn", "-ac", "1", "-ar", "16000",
+            "-b:a", "64k", mp3])
+        with open(mp3, "rb") as f:
+            audio = f.read()
+        req = urllib.request.Request(STT_URL, data=audio, method="POST",
+            headers={"content-type": "audio/mpeg", "user-agent": "abu-dahka-daily/1.0",
+                     "x-image-secret": os.environ.get("IMAGE_SECRET", "")})
+        with urllib.request.urlopen(req, timeout=180) as r:
+            j = json.load(r)
+        out["language"] = (j.get("language") or "").strip()
+        out["text"] = (j.get("text") or "").strip()
+    except Exception as e:
+        out["reason"] = "stt failed: " + str(e)[:120]
+        return out
+    try:
+        mp = os.path.join(workdir, "tts_model.txt")
+        if os.path.exists(mp):
+            out["model"] = open(mp).read().strip()
+    except Exception:
+        pass
+    lang = out["language"].lower()
+    if not (lang.startswith("arab") or lang == "ar"):
+        out["reason"] = "narration language is " + (out["language"] or "unknown")
+        return out
+    want = set(w for w in _spoken_text(ep, n).split() if len(w) > 2)
+    got = set(out["text"].split())
+    out["match"] = round(len(want & got) / max(1, len(want)), 2)
+    if out["match"] < 0.35:
+        out["reason"] = "transcript does not match the written script (match %.2f)" % out["match"]
+        return out
+    out["ok"] = True
+    return out
+
+def voice_gate(video, workdir, ep, n, s):
+    """(allowed, note). The video goes out only on a verified, approved voice."""
+    v = verify_voice(video, workdir, ep, n)
+    stamp = "%s|%s" % (APPROVED_VOICE, v.get("model") or "unknown")
+    line = "%s lang=%s match=%s model=%s ok=%s reason=%s text=%s" % (
+        datetime.now(CAIRO).strftime("%Y-%m-%d %H:%M"), v["language"], v["match"],
+        v.get("model", ""), v["ok"], v["reason"], v["text"][:400])
+    try:
+        with open("voice_check.log", "a", encoding="utf-8") as f:
+            f.write(line + "\n")
+    except Exception:
+        pass
+    if not v["ok"]:
+        return False, "فيديو النهاردة محتجز: " + v["reason"]
+    if not s.get("voice_approved"):
+        return False, "الصوت اتأكد إنه عربي، بس محتاج موافقتك مرة واحدة قبل النشر. الفيديو محتجز."
+    if s.get("voice_stamp") != stamp:
+        return False, "الموديل اللي نطّق الحلقة مختلف عن اللي وافقت عليه (%s). الفيديو محتجز." % stamp
+    return True, ""
+
 def main():
     s = load_state()
     owner_commands(s)
@@ -567,6 +632,14 @@ def main():
     now = datetime.now(CAIRO)
     late_min = now.hour * 60 + now.minute - 21 * 60
     video_ready = bool(path) and os.path.exists(path)
+    gate_note = ""
+    if video_ready:
+        try:
+            allowed, gate_note = voice_gate(path, os.path.dirname(path) or "/tmp", ep, n, s)
+        except Exception as e:
+            allowed, gate_note = False, "بوابة الصوت وقعت: " + str(e)[:120]
+        if not allowed:
+            video_ready = False
     kind = "video" if video_ready else "text"   # a ready video always wins; text only when media is missing
 
     # land at 21:00, not before
@@ -599,7 +672,10 @@ def main():
     if used_backup:
         dm(f"حلقة {n} نزلت من الاحتياطي. باقي {len(glob.glob('backup_*.json')) - len(s['backup_used'])}.")
     if kind == "text" and os.environ.get("MEDIA", "on") == "on":
-        dm(f"حلقة {n} نزلت نص بس: الفيديو مش جاهز. محتاج تبص على اللوج.")
+        if gate_note:
+            dm(f"حلقة {n}: {gate_note}\nالترانسكريبت في voice_check.log")
+        else:
+            dm(f"حلقة {n} نزلت نص بس: الفيديو مش جاهز. محتاج تبص على اللوج.")
     save_state(s)
 
 if __name__ == "__main__": main()
