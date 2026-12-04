@@ -1,7 +1,7 @@
 name: daily-episode
 on:
   schedule:
-    - cron: "0 18,19,20,21 * * *"   # 20:00/21:00/22:00/23:00 Cairo; script posts once per day, window 21:00-23:15 Cairo
+    - cron: "*/20 18-21 * * *"   # every 20 min 20:00-23:40 Cairo; the script renders from 20:20, posts the video at 21:00, once per day
   workflow_dispatch:
     inputs:
       force:
@@ -13,7 +13,7 @@ concurrency: daily-episode
 jobs:
   run:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
