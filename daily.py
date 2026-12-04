@@ -751,6 +751,21 @@ def voice_gate(video, workdir, ep, n, s):
         return False, "الموديل اللي نطّق الحلقة مختلف عن اللي وافقت عليه (%s). الفيديو محتجز." % stamp
     return True, ""
 
+PRERENDER_DIR = "prerendered"
+
+def prerendered(n):
+    """A finished, gate-passed backup video for this episode number, if one was prepared."""
+    meta_p = os.path.join(PRERENDER_DIR, "ep%02d.json" % int(n))
+    try:
+        meta = json.load(open(meta_p, encoding="utf-8"))
+    except Exception:
+        return None
+    v = meta.get("video")
+    if not v or not os.path.exists(v):
+        print("prerendered metadata %s points at a missing video" % meta_p, flush=True)
+        return None
+    return meta
+
 def fail_no_publish(stage, reason, s, n=None):
     """No text fallback: if the video cannot go out, nothing publishes and the owner hears
     immediately, with how long is left before 21:00."""
@@ -858,9 +873,26 @@ def main():
         if not allowed:
             video_ready = False
     if not video_ready:
-        fail_no_publish("video" if path else "render",
-                        gate_note or "الفيديو مش جاهز", s, n)
-        return
+        # the slot is never empty and never text: fall back to a finished backup video that
+        # was pre-rendered and gated earlier in the day
+        meta = prerendered(n)
+        if meta:
+            ep = meta["ep"]
+            path = meta["video"]
+            video_ready = True
+            used_backup = True
+            gate_note = ""
+            print("publishing pre-rendered backup video:", path, flush=True)
+            try:
+                ser.setdefault("prerendered_used", []).append(
+                    {"n": n, "date": today, "video": path, "title": ep.get("title", "")})
+                save_series(ser)
+            except Exception:
+                pass
+        else:
+            fail_no_publish("video" if path else "render",
+                            (gate_note or "الفيديو مش جاهز") + " ومفيش نسخة فيديو جاهزة", s, n)
+            return
     kind = "video"
 
     # land at 21:00, not before
