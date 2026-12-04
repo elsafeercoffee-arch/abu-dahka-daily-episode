@@ -13,13 +13,14 @@ concurrency: daily-episode
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Install voice engine
-        run: pip install edge-tts
+      - name: Install voice engine (never fails the job)
+        run: pip install edge-tts || true
       - name: Run
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
