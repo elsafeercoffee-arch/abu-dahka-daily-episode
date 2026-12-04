@@ -133,7 +133,7 @@ def clean(text):
     return respell(text) if os.environ.get("RESPELL", "on") == "on" else text
 
 
-def speak(voice, text, path, tries=3):
+def speak(voice, text, path, tries=4):
     for i in range(tries):
         try:
             pitch = "-3Hz" if voice == NARRATOR else "-2Hz"
@@ -143,26 +143,40 @@ def speak(voice, text, path, tries=3):
                 return path
         except Exception as e:
             print(f"  tts {i} failed: {str(e)[:140]}", flush=True)
-        time.sleep(3)
+        time.sleep(4 * (i + 1))
     return None
 
 
 def narration(segs, workdir):
-    files = []
+    got = {}
+    want = []
     for i, (voice, text) in enumerate(segs):
         t = clean(text)
         if not t:
             continue
+        want.append(i)
         p = os.path.join(workdir, f"seg_{i:02d}.mp3")
         if os.path.exists(p) and os.path.getsize(p) > 2000:
-            files.append(p)
+            got[i] = p
             continue
         if speak(voice, t, p):
-            files.append(p)
+            got[i] = p
         else:
             print("  segment skipped", i, flush=True)
-    if len(files) < max(3, len(segs) // 3):
-        raise RuntimeError("too many narration segments failed")
+    missing = [i for i in want if i not in got]
+    if missing:
+        print("  retrying segments:", missing, flush=True)
+        time.sleep(15)
+        for i in list(missing):
+            voice, text = segs[i]
+            p = os.path.join(workdir, f"seg_{i:02d}.mp3")
+            if speak(voice, clean(text), p):
+                got[i] = p
+                missing.remove(i)
+                print("  segment recovered", i, flush=True)
+    if len(missing) > 1:
+        raise RuntimeError(f"{len(missing)} narration segments failed")
+    files = [got[i] for i in sorted(got)]
     # 0.3s silence between segments
     sil = os.path.join(workdir, "sil.mp3")
     sh(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono",
