@@ -38,6 +38,7 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           IMAGE_SECRET: ${{ secrets.IMAGE_SECRET }}
           IMAGE_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/image
           MEDIA: ${{ vars.MEDIA || 'off' }}   # flip with repo variable MEDIA=on (Settings > Secrets and variables > Actions > Variables)

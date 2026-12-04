@@ -4,6 +4,7 @@ Audience messages are never read, stored or sent to any model. Only messages
 from OWNER_ID in a private chat are looked at (for /stop /start /status)."""
 import json, os, re, sys, time, subprocess, urllib.request, urllib.error, urllib.parse, glob
 import captions
+import geminivoice
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -23,8 +24,8 @@ CAIRO = ZoneInfo("Africa/Cairo")
 
 IMAGE_ENDPOINT = os.environ.get("IMAGE_ENDPOINT", "https://abu-dahka-bot.elsafeercoffee.workers.dev/image")
 IMAGE_SECRET = os.environ.get("IMAGE_SECRET", "")
-NARRATOR = os.environ.get("NARRATOR_VOICE", "ar-EG-ShakirNeural")
-FAMILY = os.environ.get("FAMILY_VOICE", "ar-EG-SalmaNeural")
+NARRATOR = os.environ.get("NARRATOR_VOICE", "ar-EG-SalmaNeural")
+FAMILY = os.environ.get("FAMILY_VOICE", "ar-EG-ShakirNeural")
 SIZE = 720          # square video side
 FPS = 25
 FADE = 1.0          # crossfade seconds
@@ -122,10 +123,8 @@ WORDS = {"قهوة": "أهوة", "دقيقة": "دئيقة", "طريقة": "طر
          "قبل": "أبل", "قال": "آل", "يبقى": "يبأى"}
 
 def respell(text):
-    """Cairene phonetic respelling for the TTS engine: ق -> hamza, ة -> ه, plus common word fixes."""
-    for a, b in WORDS.items():
-        text = text.replace(a, b)
-    return text.replace("ق", "أ").replace("ة", "ه")
+    """No respelling: a real Egyptian neural voice reads the text as written."""
+    return text
 
 def clean(text):
     text = re.sub(r"\([^)]{0,60}\)", "", text)   # stage directions are not read aloud
@@ -272,7 +271,14 @@ def make(ep, n, workdir, gemini_key=""):
     while len(images) < 3:                     # repeat last image so the slideshow still moves
         images.append(images[-1])
     segs = segments(ep, n)
-    audio, seg_files = narration(segs, workdir)
+    if os.environ.get("TTS_ENGINE", "gemini") == "gemini":
+        try:
+            audio, seg_files = geminivoice.narration_gemini(segs, workdir, clean, NARRATOR)
+        except Exception as e:
+            print("gemini tts failed, falling back to edge-tts:", str(e)[:200], flush=True)
+            audio, seg_files = narration(segs, workdir)
+    else:
+        audio, seg_files = narration(segs, workdir)
     out = os.path.join(workdir, "episode.mp4")
     return build(images, audio, segs, seg_files, out, workdir)
 
