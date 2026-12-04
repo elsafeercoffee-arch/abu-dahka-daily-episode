@@ -2,7 +2,7 @@
 Privacy: the writer model only ever sees story.md and the poll vote COUNTS.
 Audience messages are never read, stored or sent to any model. Only messages
 from OWNER_ID in a private chat are looked at (for /stop /start /status)."""
-import json, os, re, sys, time, urllib.request, urllib.error, glob
+import json, os, re, sys, time, subprocess, urllib.request, urllib.error, urllib.parse, glob
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -186,7 +186,18 @@ def kenburns(img, secs, out, mode):
         "-pix_fmt", "yuv420p", out])
 
 
+PACE = float(os.environ.get("PACE", "1.22"))   # comedy reads better a bit fast; 700 words ~ 5:20
+
+def pace_audio(audio, workdir):
+    if PACE <= 1.01:
+        return audio
+    out = os.path.join(workdir, "narration_paced.mp3")
+    sh(["ffmpeg", "-y", "-v", "error", "-i", audio, "-filter:a", f"atempo={PACE:.2f}",
+        "-b:a", "96k", out])
+    return out
+
 def build(images, audio, out, workdir):
+    audio = pace_audio(audio, workdir)
     total = duration(audio)
     n = len(images)
     each = (total + FADE * (n - 1)) / n
