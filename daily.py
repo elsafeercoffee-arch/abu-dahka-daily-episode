@@ -575,6 +575,23 @@ def verify_voice(video, workdir, ep, n):
     if out["match"] < 0.35:
         out["reason"] = "transcript does not match the written script (match %.2f)" % out["match"]
         return out
+    # no dead air: narration must fill the video. A segment whose audio is shorter than
+    # its video window, or a padded intro, shows up here as one long silent stretch.
+    out["max_gap"] = 0.0
+    try:
+        import subprocess as _sp
+        log = _sp.run(["ffmpeg", "-v", "info", "-i", video, "-af", "silencedetect=n=-35dB:d=0.5",
+                       "-f", "null", "-"], capture_output=True, text=True).stderr
+        starts = [float(x) for x in re.findall(r"silence_start: (-?[0-9.]+)", log)]
+        ends = [float(x) for x in re.findall(r"silence_end: ([0-9.]+)", log)]
+        gaps = [e - t for t, e in zip(starts, ends)]
+        if gaps:
+            out["max_gap"] = round(max(gaps), 2)
+    except Exception:
+        pass
+    if out["max_gap"] > 2.0:
+        out["reason"] = "dead air: %.1fs of silence with no narration" % out["max_gap"]
+        return out
     out["ok"] = True
     return out
 
@@ -582,8 +599,8 @@ def voice_gate(video, workdir, ep, n, s):
     """(allowed, note). The video goes out only on a verified, approved voice."""
     v = verify_voice(video, workdir, ep, n)
     stamp = "%s|%s" % (APPROVED_VOICE, v.get("model") or "unknown")
-    line = "%s lang=%s match=%s model=%s ok=%s reason=%s text=%s" % (
-        datetime.now(CAIRO).strftime("%Y-%m-%d %H:%M"), v["language"], v["match"],
+    line = "%s lang=%s match=%s gap=%s model=%s ok=%s reason=%s text=%s" % (
+        datetime.now(CAIRO).strftime("%Y-%m-%d %H:%M"), v["language"], v["match"], v.get("max_gap"),
         v.get("model", ""), v["ok"], v["reason"], v["text"][:400])
     try:
         with open("voice_check.log", "a", encoding="utf-8") as f:
