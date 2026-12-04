@@ -111,8 +111,18 @@ def backup(s):
             return json.load(open(f, encoding="utf-8"))
     return None
 
+LINES = [
+    "لو ضحكت النهاردة، ابعت القناة لواحد زعلان: t.me/mros_official",
+    "الحاج سيد بيقول: اللي ما يشيّرش القناة هيدفع فاتورة الواي فاي 😅 t.me/mros_official",
+    "عجبتك الحلقة؟ دوس ❤️ أو 😂 وابعتها لصاحبك اللي محتاج ضحكة. t.me/mros_official",
+    "حنفي بيأكد 100%... تقريباً... إن مشاركة القناة بتزوّد الضحك. t.me/mros_official",
+    "أم كريم قالت: شيّروا القناة وإلا مفيش عشا 😄 t.me/mros_official",
+    "كل ❤️ بتفرق معانا، وكل شير بيجيب لنا ناس جداد يضحكوا معاك. t.me/mros_official",
+]
+
 def post(ep, n):
-    text = f'🎬 الحلقة {n}: {ep["title"]}\n\n{ep["body"]}\n\n© Copyright Sovereign_Master architect 01102144466'
+    line = LINES[(n - 1) % len(LINES)]
+    text = f'🎬 الحلقة {n}: {ep["title"]}\n\n{ep["body"]}\n\n{line}\n\n© Copyright Sovereign_Master architect 01102144466'
     for i in range(0, len(text), 4000): tg("sendMessage", chat_id=CHANNEL, text=text[i:i + 4000])
     return tg("sendPoll", chat_id=CHANNEL, question=ep["poll_question"], options=ep["poll_options"], is_anonymous=True)["message_id"]
 
