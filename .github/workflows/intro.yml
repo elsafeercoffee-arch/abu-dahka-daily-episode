@@ -5,30 +5,23 @@ jobs:
   post:
     runs-on: ubuntu-latest
     steps:
-      - name: Diagnose
+      - uses: actions/checkout@v4
+      - name: Post QR and pin
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
           python3 - <<'PY'
-          import json, os, urllib.request
+          import json, os, subprocess
           T = os.environ["TELEGRAM_BOT_TOKEN"]
-          def call(m, **p):
-              req = urllib.request.Request("https://api.telegram.org/bot" + T + "/" + m, data=json.dumps(p).encode(), headers={"Content-Type": "application/json"})
-              try:
-                  return json.load(urllib.request.urlopen(req, timeout=30))
-              except Exception as e:
-                  try: return json.load(e)
-                  except Exception: return {"ok": False, "description": "request failed"}
-          me = call("getMe")
-          print("bot", me.get("result", {}).get("username"), me.get("result", {}).get("id"))
-          bid = me["result"]["id"]
-          cm = call("getChatMember", chat_id="@mros_official", user_id=bid)
-          r = cm.get("result", {})
-          print("status", r.get("status"), {k: v for k, v in r.items() if k.startswith("can_")})
-          ch = call("getChat", chat_id="@mros_official")
-          c = ch.get("result", {})
-          print("chat", c.get("title"), "| desc:", c.get("description"))
-          pm = c.get("pinned_message")
-          print("pinned:", (pm or {}).get("message_id"), "photo" if pm and pm.get("photo") else "")
-          print("linked_chat", c.get("linked_chat_id"))
+          def curl(method, *args):
+              out = subprocess.run(["curl", "-sS", "https://api.telegram.org/bot" + T + "/" + method, *args], capture_output=True, text=True).stdout
+              try: return json.loads(out)
+              except Exception: return {"ok": False, "description": "bad response"}
+          cap = "© Copyright Sovereign_Master architect\n01102144466\nامسح الكود للاتصال"
+          r = curl("sendPhoto", "-F", "chat_id=@mros_official", "-F", "photo=@1-qr.png", "-F", "caption=" + cap)
+          print("sendPhoto ok:", r.get("ok"), r.get("description"), "message_id:", r.get("result", {}).get("message_id"))
+          if r.get("ok"):
+              mid = r["result"]["message_id"]
+              p = curl("pinChatMessage", "-d", "chat_id=@mros_official", "-d", "message_id=%s" % mid, "-d", "disable_notification=true")
+              print("pin ok:", p.get("ok"), p.get("description"))
           PY
