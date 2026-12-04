@@ -41,6 +41,7 @@ jobs:
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           IMAGE_SECRET: ${{ secrets.IMAGE_SECRET }}
           IMAGE_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/image
+          TTS_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/tts
           MEDIA: ${{ vars.MEDIA || 'off' }}   # flip with repo variable MEDIA=on (Settings > Secrets and variables > Actions > Variables)
           CHANNEL: "@mros_official"
           OWNER_ID: "6062657045"

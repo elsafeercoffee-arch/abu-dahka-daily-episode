@@ -54,6 +54,46 @@ def _post(model, body, key):
         return json.loads(e.read().decode() or "{}")
 
 
+WORKER_URL = os.environ.get("TTS_ENDPOINT", "https://abu-dahka-bot.elsafeercoffee.workers.dev/tts")
+WORKER_SECRET = os.environ.get("IMAGE_SECRET", "")
+
+
+def _decode_audio(j, workdir):
+    part = j["candidates"][0]["content"]["parts"][0]
+    data = part.get("inlineData") or part.get("inline_data")
+    pcm = base64.b64decode(data["data"])
+    raw = os.path.join(workdir, "tts_raw.pcm")
+    with open(raw, "wb") as f:
+        f.write(pcm)
+    out = os.path.join(workdir, "tts_raw.mp3")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "s16le", "-ar", "24000", "-ac", "1",
+                    "-i", raw, "-c:a", "libmp3lame", "-b:a", "96k", out], check=True)
+    return out
+
+
+def _speak_worker(payload, workdir):
+    """The Worker holds the Gemini keys; the runner only needs IMAGE_SECRET."""
+    body = dict(payload)
+    body["style"] = STYLE
+    req = urllib.request.Request(WORKER_URL, data=json.dumps(body, ensure_ascii=False).encode(),
+                                 headers={"content-type": "application/json",
+                                          "user-agent": "abu-dahka-daily/1.0",
+                                          "x-image-secret": WORKER_SECRET})
+    last = ""
+    for attempt in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=300) as r:
+                j = json.load(r)
+            return _decode_audio(j, workdir)
+        except urllib.error.HTTPError as e:
+            last = f"worker {e.code} " + e.read().decode()[:120]
+        except Exception as e:
+            last = str(e)[:160]
+        print("  worker tts retry:", last, flush=True)
+        time.sleep(5 * (attempt + 1))
+    raise RuntimeError("worker tts failed: " + last)
+
+
 def speak_episode(lines, workdir):
     """lines: [(speaker, text)] -> path of the raw mp3 for the whole episode."""
     out = os.path.join(workdir, "tts_raw.mp3")
@@ -71,6 +111,13 @@ def speak_episode(lines, workdir):
         svc = [{"speaker": s, "voiceConfig": {"prebuiltVoiceConfig": {"voiceName": v}}}
                for s, v in voice_of.items()]
         speech = {"multiSpeakerVoiceConfig": {"speakerVoiceConfigs": svc}}
+    if WORKER_SECRET:
+        payload = {"text": body_text}
+        if len(speakers) > 1:
+            payload["speakers"] = [{"speaker": sp, "voice": v} for sp, v in voice_of.items()]
+        else:
+            payload["voice"] = VOICE_NARRATOR
+        return _speak_worker(payload, workdir)
     body = {"contents": [{"parts": [{"text": STYLE + "\n\n" + body_text}]}],
             "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": speech}}
     last = ""
