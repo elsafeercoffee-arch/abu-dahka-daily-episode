@@ -116,17 +116,29 @@ def segments(ep, n):
     return segs
 
 
+
+WORDS = {"قهوة": "أهوة", "دقيقة": "دئيقة", "طريقة": "طريئة", "حقيقة": "حئيئة", "قوي": "أوي",
+         "قبل": "أبل", "قال": "آل", "يبقى": "يبأى"}
+
+def respell(text):
+    """Cairene phonetic respelling for the TTS engine: ق -> hamza, ة -> ه, plus common word fixes."""
+    for a, b in WORDS.items():
+        text = text.replace(a, b)
+    return text.replace("ق", "أ").replace("ة", "ه")
+
 def clean(text):
     text = re.sub(r"\([^)]{0,60}\)", "", text)   # stage directions are not read aloud
     text = text.replace('"', "").replace("«", "").replace("»", "").replace("(للكاميرا)", "")
-    return re.sub(r"\s+", " ", text).strip()
+    text = re.sub(r"\s+", " ", text).strip()
+    return respell(text) if os.environ.get("RESPELL", "on") == "on" else text
 
 
 def speak(voice, text, path, tries=3):
     for i in range(tries):
         try:
+            pitch = "-3Hz" if voice == NARRATOR else "-2Hz"
             sh([sys.executable, "-m", "edge_tts", "--voice", voice, "--text", text,
-                "--write-media", path])
+                "--rate=+12%", "--pitch=" + pitch, "--write-media", path])
             if os.path.exists(path) and os.path.getsize(path) > 2000:
                 return path
         except Exception as e:
