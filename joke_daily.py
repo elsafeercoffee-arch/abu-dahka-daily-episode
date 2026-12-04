@@ -9,9 +9,9 @@ import jokeclip as jc
 STATE = "jokes_state.json"
 REGISTRY = jc.JOKE_REGISTRY
 POOL = "jokes_pool.txt"
-SLOTS = [(9, 30), (14, 0), (19, 30)]
-WINDOW = 25          # minutes after a slot that still counts as that slot
-CUTOFF_MIN = 40      # no joke posts inside the last 40 minutes before the 21:00 episode
+SLOTS = [(9, 30), (12, 30), (15, 30), (18, 30), (20, 30)]
+WINDOW = 20          # minutes after a slot that still counts as that slot
+BLOCK_FROM = 20 * 60 + 45   # never post a joke 20:45-21:30 (the episode slot)
 LINE = "© Copyright Sovereign_Master architect 01102144466"
 
 PROMPT = """اكتب نكتة مصرية بلدي واحدة قصيرة، من 20 لـ 40 كلمة، بالفصحى المصرية العامية (لهجة القاهرة)،
@@ -80,8 +80,9 @@ def main():
         print("slot already done:", slot, flush=True)
         return
     t = cairo_now()
-    if not force and (t.tm_hour == 20 and t.tm_min >= 20):
-        print("too close to the episode, skip", flush=True)
+    mins_now = t.tm_hour * 60 + t.tm_min
+    if not force and BLOCK_FROM <= mins_now <= 21 * 60 + 30:
+        print("inside the episode window, skip", flush=True)
         return
 
     joke = gen_joke() or from_pool()

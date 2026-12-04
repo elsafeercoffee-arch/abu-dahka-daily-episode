@@ -2,8 +2,10 @@ name: joke-clips
 on:
   schedule:
     - cron: "30 7 * * *"    # 09:30 Cairo
-    - cron: "0 12 * * *"    # 14:00 Cairo
-    - cron: "30 17 * * *"   # 19:30 Cairo
+    - cron: "30 10 * * *"   # 12:30 Cairo
+    - cron: "30 13 * * *"   # 15:30 Cairo
+    - cron: "30 16 * * *"   # 18:30 Cairo
+    - cron: "30 18 * * *"   # 20:30 Cairo
   workflow_dispatch:
     inputs:
       force:
