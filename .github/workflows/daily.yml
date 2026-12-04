@@ -7,6 +7,9 @@ on:
       force:
         description: "post now regardless of time (owner testing)"
         default: "no"
+      render_only:
+        description: "render the video with captions and upload it, post nothing"
+        default: "no"
 permissions:
   contents: write
 concurrency: daily-episode
@@ -21,6 +24,14 @@ jobs:
           python-version: "3.12"
       - name: Install voice engine (never fails the job)
         run: pip install edge-tts || true
+      - name: Arabic caption font
+        run: |
+          mkdir -p fonts
+          curl -fsSL -o "fonts/NotoNaskhArabic[wght].ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf" || true
+          curl -fsSL -o "fonts/Amiri-Regular.ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf" || true
+          ls -l fonts
+      - name: Check ffmpeg can burn subtitles
+        run: ffmpeg -hide_banner -filters | grep -q " ass " || (echo "ffmpeg here has no libass, captions would be skipped" && exit 1)
       - name: Run
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -31,7 +42,16 @@ jobs:
           CHANNEL: "@mros_official"
           OWNER_ID: "6062657045"
           FORCE: ${{ github.event.inputs.force }}
+          RENDER_ONLY: ${{ github.event.inputs.render_only }}
+          FONTS_SRC: fonts
         run: python daily.py
+      - name: Upload the render (render_only runs)
+        if: ${{ github.event.inputs.render_only == 'yes' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: episode-captioned
+          path: /tmp/render_only/episode.mp4
+          if-no-files-found: error
       - name: Save state
         run: |
           git config user.name "episode-bot"
