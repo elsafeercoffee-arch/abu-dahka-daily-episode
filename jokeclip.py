@@ -54,9 +54,9 @@ def speak_jokes(jokes, workdir):
     lines = [("الراوي", j) for j in jokes]
     text = "\n\n".join(j for j in jokes)
     payload = {"text": text, "voice": geminivoice.VOICE_NARRATOR,
-               "style": ("Read these short Egyptian-Arabic jokes as a warm Cairene storyteller, "
-                         "colloquial and funny, no exaggeration. Read each joke once, in order, "
-                         "and leave a long pause between jokes.")}
+               "style": ("Read exactly the text below, word for word, in warm colloquial Cairene "
+                         "Egyptian Arabic. Do not add, invent, improvise, repeat or continue anything. "
+                         "Read each line once, in order, with a long pause between jokes.")}
     body = json.dumps(payload, ensure_ascii=False).encode()
     req = urllib.request.Request(WORKER + "/tts", data=body,
                                  headers={"content-type": "application/json",
