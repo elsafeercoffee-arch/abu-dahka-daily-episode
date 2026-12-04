@@ -1,8 +1,9 @@
 {
  "paused": false,
- "last_post_date": "",
- "episode": 0,
+ "last_post_date": "2026-12-04",
+ "episode": 1,
  "offset": 0,
  "poll_msg_id": null,
- "backup_used": []
+ "backup_used": [],
+ "last_post_kind": "text"
 }
