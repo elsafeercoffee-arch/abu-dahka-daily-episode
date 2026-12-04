@@ -14,7 +14,7 @@ OWNER = int(os.environ["OWNER_ID"])
 # walk the chain until a model answers. 2.5-flash was retired for new API keys.
 MODELS = [m.strip() for m in os.environ.get(
     "GEMINI_MODELS",
-    "gemini-3.5-flash,gemini-3.8-flash,gemini-3.7-flash,gemini-3.5-flash-lite").split(",") if m.strip()]
+    "gemini-3.5-flash,gemini-3.5-flash-lite,gemini-3.8-flash,gemini-3.7-flash").split(",") if m.strip()]
 MODEL = MODELS[0]
 FORCE = os.environ.get("FORCE", "no") == "yes"
 CAIRO = ZoneInfo("Africa/Cairo")
@@ -64,7 +64,7 @@ def _call(prompt, json_mode=False):
         req = urllib.request.Request(url, data=json.dumps(body).encode(),
             headers={"Content-Type": "application/json", "x-goog-api-key": KEY})
         try:
-            with urllib.request.urlopen(req, timeout=90) as r:
+            with urllib.request.urlopen(req, timeout=45) as r:
                 return json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
         except urllib.error.HTTPError as e:
             last = e
