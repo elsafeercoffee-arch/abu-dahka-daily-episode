@@ -21,6 +21,11 @@ MODELS = [m.strip() for m in os.environ.get(
 ).split(",") if m.strip()]
 VOICE_NARRATOR = os.environ.get("GEMINI_TTS_VOICE", "Charon")
 VOICE_FAMILY = os.environ.get("GEMINI_TTS_VOICE2", "Iapetus")
+LAST_SERVED_MODEL = ""
+# one request cannot carry a full episode: a 352-word narration came back with
+# finishReason SAFETY and no audio at all, so the script is spoken in chunks and the
+# per-line clips of every chunk are stitched in order. Captions read those same files.
+CHUNK_WORDS = int(os.environ.get("TTS_CHUNK_WORDS", "150"))
 GAP = 0.3                     # the silence between lines, same as the edge-tts path
 STYLE = ("Read exactly the text below, word for word, as a warm Cairene family sitcom. "
          "Every speaker keeps their own voice. Speak colloquial Egyptian Arabic naturally, "
@@ -86,6 +91,8 @@ def _speak_worker(payload, workdir):
             with urllib.request.urlopen(req, timeout=300) as r:
                 served = r.headers.get("x-tts-model") or ""
                 j = json.load(r)
+            global LAST_SERVED_MODEL
+            LAST_SERVED_MODEL = served
             with open(os.path.join(workdir, "tts_model.txt"), "w") as f:
                 f.write(served)
             return _decode_audio(j, workdir)
@@ -253,5 +260,55 @@ def narration_gemini(segs, workdir, clean, narrator_voice):
         lines.append(("الراوي" if voice == narrator_voice else "العيلة", t))
     if not lines:
         raise RuntimeError("nothing to speak")
-    raw = speak_episode(lines, workdir)
-    return split_episode(raw, lines, workdir)
+    chunks = _chunk_lines(lines)
+    if len(chunks) <= 1:
+        raw = speak_episode(lines, workdir)
+        return split_episode(raw, lines, workdir)
+    files, models = [], set()
+    for k, ch in enumerate(chunks):
+        sub = os.path.join(workdir, f"chunk_{k:02d}")
+        os.makedirs(sub, exist_ok=True)
+        raw = speak_episode(ch, sub)
+        models.add(LAST_SERVED_MODEL or "unknown")
+        _, fl = split_episode(raw, ch, sub)
+        files.extend(fl)
+        print(f"  tts chunk {k + 1}/{len(chunks)}: {len(ch)} lines, model {LAST_SERVED_MODEL}", flush=True)
+    if len(models) > 1:
+        raise RuntimeError("tts model changed between chunks: %s" % sorted(models))
+    with open(os.path.join(workdir, "tts_model.txt"), "w") as f:
+        f.write(LAST_SERVED_MODEL or "unknown")
+    out = _concat_with_gaps(files, workdir)
+    return out, files
+
+
+def _chunk_lines(lines, limit=None):
+    """Split [(speaker, text)] into groups of at most `limit` words, never mid-line."""
+    limit = limit or CHUNK_WORDS
+    chunks, cur, n = [], [], 0
+    for spk, txt in lines:
+        w = len(txt.split())
+        if cur and n + w > limit:
+            chunks.append(cur)
+            cur, n = [], 0
+        cur.append((spk, txt))
+        n += w
+    if cur:
+        chunks.append(cur)
+    return chunks
+
+
+def _concat_with_gaps(files, workdir, name="narration.mp3"):
+    """Join per-line clips in order with the same short gap between lines."""
+    sil = os.path.join(workdir, "sil.mp3")
+    if not os.path.exists(sil):
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi",
+                        "-i", "anullsrc=r=24000:cl=mono", "-t", str(GAP),
+                        "-c:a", "libmp3lame", sil], check=True)
+    lst = os.path.join(workdir, "audio.txt")
+    with open(lst, "w") as f:
+        for p in files:
+            f.write(f"file '{p}'\nfile '{sil}'\n")
+    out = os.path.join(workdir, name)
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst,
+                    "-c:a", "libmp3lame", "-b:a", "96k", out], check=True)
+    return out
