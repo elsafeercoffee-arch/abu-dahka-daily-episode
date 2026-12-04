@@ -1,0 +1,219 @@
+"""Burned-in Arabic captions, timed to the narration that is actually spoken.
+
+Every caption line comes from the same per-line narration text the render speaks
+(no separate transcript to drift out of sync), and its timing comes from that
+line's real audio length measured with ffprobe, so the text tracks the voice.
+"""
+import os
+import re
+import subprocess
+
+MAX_CHARS = 42      # one caption reads comfortably at this length on a phone
+LINE_BREAK = 24     # longer than this, split into two balanced lines
+GAP = 0.3           # the silence narration() puts between spoken lines
+TAIL = 0.18         # a caption stays a touch past its last word, into the pause
+
+FONT_DIR = "fonts"
+FONT_NAME = "Noto Naskh Arabic"
+FONT_URLS = [
+    "https://raw.githubusercontent.com/google/fonts/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf",
+    "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf",
+]
+
+
+def dur(path):
+    out = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
+        check=True, capture_output=True, text=True).stdout.strip()
+    return float(out)
+
+
+def display(text):
+    """The spoken line as written, not as respelled for the voice engine."""
+    t = re.sub(r"\([^)]{0,60}\)", "", text)
+    t = t.replace('"', "").replace("«", "").replace("»", "")
+    t = t.replace("{", "").replace("}", "").replace("\\", "")
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _sentences(text):
+    return [s for s in re.split(r"(?<=[.؟!…،:])\s+", text) if s.strip()]
+
+
+def _balance(sent, maxc):
+    """Split a long sentence into equal word groups, so no caption ends on a stray word."""
+    words = sent.split(" ")
+    k = max(1, -(-len(sent) // maxc))          # ceil
+    if k == 1:
+        return [sent]
+    total = len(sent)
+    cuts, seen = [], 0
+    for w in words[:-1]:
+        seen += len(w) + 1
+        cuts.append(seen)
+    parts, prev = [], 0
+    for j in range(1, k):
+        target = total * j / k
+        idx = min(range(len(cuts)), key=lambda i: abs(cuts[i] - target)) if cuts else 0
+        cut = idx + 1
+        if cut <= prev:
+            continue
+        parts.append(" ".join(words[prev:cut]))
+        prev = cut
+    parts.append(" ".join(words[prev:]))
+    return [p for p in parts if p.strip()]
+
+
+def chunks(text, maxc=MAX_CHARS):
+    """Short readable pieces: whole sentences when they fit, balanced groups when they don't."""
+    text = display(text)
+    if not text:
+        return []
+    out = []
+    for sent in _sentences(text):
+        if len(sent) <= maxc:
+            if out and len(out[-1]) + 1 + len(sent) <= maxc:
+                out[-1] = out[-1] + " " + sent
+            else:
+                out.append(sent)
+            continue
+        out.extend(_balance(sent, maxc))
+    return [c for c in out if c.strip()]
+
+
+def wrap2(chunk, limit=LINE_BREAK):
+    """Two balanced lines at most, split where the gap between them is smallest."""
+    if len(chunk) <= limit:
+        return chunk
+    words = chunk.split(" ")
+    best = None
+    for i in range(1, len(words)):
+        a, b = " ".join(words[:i]), " ".join(words[i:])
+        # keep the two lines close in length, and never leave one word alone on a line
+        score = max(len(a), len(b)) + (12 if min(len(a), len(b)) < 8 else 0)
+        if best is None or score < best[0]:
+            best = (score, a, b)
+    if not best:
+        return chunk
+    return best[1] + r"\N" + best[2]
+
+
+def speech_end(path):
+    """Where the voice actually stops in this clip (the engine leaves a tail of silence)."""
+    full = dur(path)
+    out = subprocess.run(
+        ["ffmpeg", "-hide_banner", "-i", path, "-af", "silencedetect=n=-40dB:d=0.12", "-f", "null", "-"],
+        capture_output=True, text=True).stderr
+    starts = [float(m) for m in re.findall(r"silence_start: (-?[0-9.]+)", out)]
+    ends = re.findall(r"silence_end: ([0-9.]+)", out)
+    if not starts:
+        return full
+    tail = starts[-1]
+    if tail <= 0.25 or tail >= full - 0.05:
+        return full
+    if len(ends) < len(starts):            # that last silence runs to the end of the file
+        return min(full, tail + 0.12)
+    return full
+
+
+def timeline(seg_files, paced_total):
+    """(start, end) per spoken line in the final, paced audio timeline."""
+    raw = [dur(p) for p in seg_files]
+    speak = [min(d, speech_end(p)) for d, p in zip(raw, seg_files)]
+    starts, t = [], 0.0
+    for d in raw:
+        starts.append(t)
+        t += d + GAP
+    k = (paced_total / t) if t else 1.0     # atempo trims everything by the same factor
+    return [(s * k, (s + d) * k) for s, d in zip(starts, speak)]
+
+
+def _t(sec):
+    sec = max(0.0, sec)
+    h = int(sec // 3600)
+    m = int((sec % 3600) // 60)
+    s = sec % 60
+    return f"{h}:{m:02d}:{s:05.2f}"
+
+
+HEADER = """[Script Info]
+ScriptType: v4.00+
+PlayResX: 720
+PlayResY: 720
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.601
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Cap,{font},46,&H00FFFFFF,&H00FFFFFF,&H00141414,&H8C000000,0,0,0,0,100,100,0,0,3,12,0,2,34,34,88,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+
+# light motion on every line: quick fade in, small pop to full size, soft fade out
+MOTION = r"{\fad(150,110)\fscx93\fscy93\t(0,220,\fscx100\fscy100)}"
+
+
+def build_ass(segs, seg_files, paced_total, out_path, font=FONT_NAME):
+    """Write the .ass next to the video. segs is [(voice, text)] as spoken."""
+    times = timeline(seg_files, paced_total)
+    events = []
+    for i, (start, end) in enumerate(times):
+        if i >= len(segs):
+            break
+        parts = chunks(segs[i][1])
+        if not parts:
+            continue
+        weights = [max(1, len(p.replace(" ", ""))) for p in parts]
+        total_w = sum(weights)
+        cur = start
+        for j, p in enumerate(parts):
+            share = (end - start) * weights[j] / total_w
+            a = cur
+            b = cur + share
+            if j == len(parts) - 1:
+                nxt = times[i + 1][0] if i + 1 < len(times) else b + TAIL
+                b = min(b + TAIL, max(a + 0.4, nxt - 0.05))
+            events.append((a, b, wrap2(p)))
+            cur = b
+    with open(out_path, "w", encoding="utf-8") as f:
+        f.write(HEADER.format(font=font))
+        for a, b, text in events:
+            f.write(f"Dialogue: 0,{_t(a)},{_t(b)},Cap,,0,0,0,,{MOTION}{text}\n")
+    return out_path, len(events)
+
+
+def ensure_font(workdir):
+    """Return a fonts dir holding an Arabic-capable face.
+
+    Order: the render's own fonts dir, then a pre-downloaded FONTS_SRC (the workflow
+    fills it), then a direct download as a last resort.
+    """
+    d = os.path.join(workdir, FONT_DIR)
+    os.makedirs(d, exist_ok=True)
+    have = [f for f in os.listdir(d) if f.lower().endswith((".ttf", ".otf"))]
+    if have:
+        return d
+    import shutil
+    src = os.environ.get("FONTS_SRC", "fonts")
+    if os.path.isdir(src):
+        for f in os.listdir(src):
+            if f.lower().endswith((".ttf", ".otf")):
+                shutil.copy(os.path.join(src, f), os.path.join(d, f))
+                print(f"  font {f}", flush=True)
+        if [f for f in os.listdir(d) if f.lower().endswith((".ttf", ".otf"))]:
+            return d
+    import urllib.request
+    for u in FONT_URLS:
+        try:
+            p = os.path.join(d, u.rsplit("/", 1)[-1].replace("%5B", "[").replace("%5D", "]"))
+            urllib.request.urlretrieve(u, p)
+            if os.path.getsize(p) > 50000:
+                print(f"  font {os.path.basename(p)} (downloaded)", flush=True)
+        except Exception as e:
+            print(f"  font fetch failed {u}: {str(e)[:100]}", flush=True)
+    if not [f for f in os.listdir(d) if f.lower().endswith((".ttf", ".otf"))]:
+        raise RuntimeError("no Arabic font available for captions")
+    return d

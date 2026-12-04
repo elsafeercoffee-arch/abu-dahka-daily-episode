@@ -3,6 +3,7 @@ Privacy: the writer model only ever sees story.md and the poll vote COUNTS.
 Audience messages are never read, stored or sent to any model. Only messages
 from OWNER_ID in a private chat are looked at (for /stop /start /status)."""
 import json, os, re, sys, time, subprocess, urllib.request, urllib.error, urllib.parse, glob
+import captions
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -188,7 +189,7 @@ def narration(segs, workdir):
     out = os.path.join(workdir, "narration.mp3")
     sh(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst,
         "-c:a", "libmp3lame", "-b:a", "96k", out])
-    return out
+    return out, files
 
 
 # ---------- video ----------
@@ -222,7 +223,7 @@ def pace_audio(audio, workdir):
         "-b:a", "96k", out])
     return out
 
-def build(images, audio, out, workdir):
+def build(images, audio, segs, seg_files, out, workdir):
     audio = pace_audio(audio, workdir)
     total = duration(audio)
     n = len(images)
@@ -246,10 +247,15 @@ def build(images, audio, out, workdir):
         prev = lab
         off += each - FADE
     fc = fc.rstrip(";")
+    # Arabic captions, burned in: same words as the narration, timed by each line's own audio length
+    captions.ensure_font(workdir)
+    captions.build_ass(segs, seg_files, total, os.path.join(workdir, "captions.ass"))
+    fc += f";{prev}ass=captions.ass:fontsdir={captions.FONT_DIR}[vcap]"
+    prev = "[vcap]"
     args += ["-filter_complex", fc, "-map", prev, "-map", f"{n}:a",
              "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
              "-c:a", "aac", "-b:a", "96k", "-shortest", "-movflags", "+faststart", out]
-    sh(args)
+    sh(args, cwd=workdir)
     return out
 
 
@@ -265,9 +271,10 @@ def make(ep, n, workdir, gemini_key=""):
         raise RuntimeError("no images")
     while len(images) < 3:                     # repeat last image so the slideshow still moves
         images.append(images[-1])
-    audio = narration(segments(ep, n), workdir)
+    segs = segments(ep, n)
+    audio, seg_files = narration(segs, workdir)
     out = os.path.join(workdir, "episode.mp4")
-    return build(images, audio, out, workdir)
+    return build(images, audio, segs, seg_files, out, workdir)
 
 
 
@@ -523,6 +530,11 @@ FALLBACK_MIN = 20    # media not ready by 21:20 -> post the text so the night is
 def main():
     s = load_state()
     owner_commands(s)
+    if os.environ.get("RENDER_ONLY") == "yes":     # proof run: render with captions, post nothing
+        ep = json.load(open(sorted(glob.glob("backup_*.json"))[0]))
+        p = make(ep, 1, "/tmp/render_only", KEY)
+        print("render-only ok:", p, os.path.getsize(p), "bytes", round(duration(p), 2), "s")
+        return
     now = datetime.now(CAIRO); today = now.strftime("%Y-%m-%d")
     late_min = now.hour * 60 + now.minute - 21 * 60
     # dedupe guard: one post per day, whatever fires how many times
