@@ -530,6 +530,12 @@ def backup(s, n=None):
             print("backup %s skipped: written for episode %s, need %s" % (f, ep.get("chain"), n), flush=True)
             continue
         s["backup_used"].append(f)
+        if not ep.get("verified"):
+            print("backup %s used WITHOUT dialect/safety verification" % f, flush=True)
+            try:
+                dm("الحلقة نزلت من نسخة احتياطية لسه ما اتأكدتش لغويًا. محتاج مراجعة.")
+            except Exception:
+                pass
         return ep
     return None
 
