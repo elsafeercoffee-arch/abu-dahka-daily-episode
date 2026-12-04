@@ -18,10 +18,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Install voice engine
+        run: pip install edge-tts
       - name: Run
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          IMAGE_SECRET: ${{ secrets.IMAGE_SECRET }}
+          IMAGE_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/image
+          MEDIA: "on"
           CHANNEL: "@mros_official"
           OWNER_ID: "6062657045"
           FORCE: ${{ github.event.inputs.force }}
