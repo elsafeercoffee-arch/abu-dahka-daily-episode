@@ -42,38 +42,44 @@
     "file": "backup_01.json",
     "chain": 2,
     "title": "ماكينة بتقول تمام",
+    "words": 402,
     "verified": false
    },
    {
     "file": "backup_02.json",
     "chain": 2,
     "title": "لجنة تحقيق أبلة سوسن",
+    "words": 374,
     "verified": false
    },
    {
     "file": "backup_03.json",
     "chain": 2,
     "title": "حنفي بيفاوض العالم",
+    "words": 380,
     "verified": false
    },
    {
     "file": "backup_04.json",
     "chain": 2,
     "title": "ألف كيس في المغسلة",
+    "words": 366,
     "verified": false
    },
    {
     "file": "backup_05.json",
     "chain": 2,
     "title": "محاكمة الصالة",
+    "words": 358,
     "verified": false
    }
   ],
   "note": "five hand-written episode-2 continuations, chain=2, duplicate-checked against episode 1 and story.md; Gemini dialect+safety verification pending the 10:00 Cairo reset"
  },
  "episode_target": {
-  "words": "120-180",
-  "seconds": "60-90",
-  "decided_by": "owner, defaulted from episode 1 on 2026-12-05"
+  "words": "380-420",
+  "seconds": "180",
+  "decided_by": "owner on 2026-12-05",
+  "tts": "chunked at ~150 words per request"
  }
 }
