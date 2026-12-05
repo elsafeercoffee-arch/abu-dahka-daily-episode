@@ -77,9 +77,19 @@ def load_json(p, default):
 
 
 def gen_joke():
+    # the writer kept opening with a doctor; tell it what has already aired so it moves on
+    banned = ""
+    try:
+        import aired as _a
+        seen = [t for t, _w in _a.history()][-6:]
+        if seen:
+            banned = ("\n\nممنوع تكرار الموقف أو البداية دي، دي نكت اتقالت خلاص على القناة: "
+                      + " | ".join(x[:60] for x in seen))
+    except Exception:
+        banned = ""
     for _ in range(2):
         try:
-            raw = d.gemini(PROMPT)
+            raw = d.gemini(PROMPT + banned)
             j = (json.loads(raw) or {}).get("joke", "").strip()
         except Exception as e:
             print("writer failed:", str(e)[:120], flush=True)
