@@ -8,6 +8,9 @@ on:
       dry:
         description: "render and gate, post nothing"
         default: "no"
+      backups:
+        description: "how many pre-gated backup clips to build into the pool (0 = none)"
+        default: "0"
 permissions:
   contents: write
 concurrency: joke-clips
@@ -46,7 +49,13 @@ jobs:
           FONTS_SRC: fonts
           FORCE: ${{ github.event.inputs.force }}
           DRY: ${{ github.event.inputs.dry }}
-        run: python joke_daily.py
+          BACKUPS: ${{ github.event.inputs.backups }}
+        run: |
+          if [ "${BACKUPS:-0}" != "0" ]; then
+            python joke_backup.py build "$BACKUPS"
+          else
+            python joke_daily.py
+          fi
       - name: Tell the owner if this run failed
         if: failure() && steps.run.outcome != 'success'
         env:

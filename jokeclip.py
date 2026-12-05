@@ -478,9 +478,12 @@ def joke_gate(clip, joke, ass_path, model, registry_path=JOKE_REGISTRY):
                 continue
             parts = ln.split(",", 9)
             txt = parts[9] if len(parts) > 9 else ""
+            style = (parts[3] or "").strip() if len(parts) > 3 else ""
             m = re.search(r"\\pos\(\s*360\s*,\s*(\d+)\s*\)", txt)
             if m:
-                evs.append((int(m.group(1)), "\\1c&H33DDFF&" in txt))
+                # the punchline page is one colour through its own Punch style, so the accent
+                # is either the style or an inline override
+                evs.append((int(m.group(1)), style == "Punch" or "\\1c&H33DDFF&" in txt))
         if not evs:
             reasons.append("الكابشن مش متحط في البلوك الصح")
         else:

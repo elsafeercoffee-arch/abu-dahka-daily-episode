@@ -120,7 +120,9 @@ def post_backup(st, day, slot, dry=False):
     """The owner's rule: a slot never ends empty. A clip that already passed the gate is posted
     as it is, at the slot's own minute, with no TTS request and no render. (posted?)"""
     import joke_backup as jb
-    b = jb.take(consume=not dry)
+    # never consume the clip before the post lands: take() deletes the file, and deleting it
+    # before sending is how the 15:30 fallback crashed on 2026-12-05
+    b = jb.take(consume=False)
     if not b:
         return False
     cap = "«%s» — نكتة جديدة كل يوم على @ai_architct\n%s" % (_punch_of(b["joke"]), LINE)
@@ -129,6 +131,13 @@ def post_backup(st, day, slot, dry=False):
         return True
     sent = d.tg_video(b["clip"], cap)
     mid = (sent or {}).get("message_id")
+    if mid:     # posted: only now is the clip spent
+        for _p in (b["clip"], b.get("meta")):
+            try:
+                if _p:
+                    os.remove(_p)
+            except Exception:
+                pass
     st["last_slot"] = slot or day
     entry = {"at": time.strftime("%H:%M"), "joke": b["joke"], "model": b["model"],
              "backup": True, "match": b.get("match"), "max_gap": b.get("max_gap")}
