@@ -144,13 +144,18 @@ def joke_ass(joke, total, out_path, font=captions.FONT_NAME):
             lines.append(" ".join(cur)); cur = []
     if cur:
         lines.append(" ".join(cur))
-    body = r"\N".join(lines[:5])
+    rows = lines[:5]
     head = captions.HEADER.replace("Style: Cap,{font},46", "Style: Cap,{font},54")
     head = head.format(font=font) if "{font}" in head else head
+    line_h = 80          # real line height for the 54px face: lines never touch or clip
+    bottom = 636
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(head)
         f.write("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
-        f.write(f"Dialogue: 0,{t(0.15)},{t(max(0.4, total - 0.1))},Cap,,0,0,0,,{body}\n")
+        for k, row in enumerate(rows):          # one event per line, each placed on its own baseline
+            y = bottom - (len(rows) - 1 - k) * line_h
+            f.write("Dialogue: 0,%s,%s,Cap,,0,0,0,,{\\an2\\pos(360,%d)}%s\n"
+                    % (t(0.15), t(max(0.4, total - 0.1)), y, row))
     return out_path
 
 def render_clip(joke, audio, out, workdir):
@@ -176,8 +181,13 @@ def render_clip(joke, audio, out, workdir):
                     "-filter_complex", f"[0:v]ass={ass}:fontsdir={fonts}{wm}[v]",
                     "-map", "[v]", "-map", "1:a", "-t", f"{total:.2f}",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-                    "-af", "loudnorm=I=-16:TP=-1.5:LRA=11",
                     "-c:a", "aac", "-b:a", "128k", out], check=True)
+    # the one audio finish every published file gets (about -14 LUFS, -1 dB peak, clarity)
+    try:
+        import loudness
+        loudness.finish(out)
+    except Exception as e:
+        print("loudness skipped:", str(e)[:160], flush=True)
     return out
 
 
@@ -303,11 +313,6 @@ def main():
         cw = os.path.join(work, f"c{i}")
         out = os.path.join(outdir, f"joke_{i:02d}.mp4")
         render_clip(j, a, out, cw)
-        try:
-            import loudness
-            loudness.finish(out)
-        except Exception as e:
-            print("loudness skipped:", str(e)[:160], flush=True)
         ok, why, info = joke_gate(out, j, os.path.join(cw, "joke.ass"), model)
         print("GATE", out, ok, why, info.get("match"), info.get("max_gap"), flush=True)
         if not ok:
