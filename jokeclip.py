@@ -271,6 +271,7 @@ def render_clip(joke, audio, out, workdir):
     # the punchline has to stay on screen after the last word: the speech gets a short tail of
     # silence so the last page can be read without hurrying, and the clip clears the 10s floor
     tail = float(os.environ.get("JOKE_TAIL_SECS", "1.8"))
+    tail = max(0.0, min(tail, 24.5 - total))     # never push a clip past the 25 s ceiling
     padded = audio
     if tail > 0:
         padded = os.path.join(workdir, "padded.m4a")
