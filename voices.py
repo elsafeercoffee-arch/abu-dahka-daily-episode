@@ -6,7 +6,7 @@ import time
 import captions, cast, daily, geminivoice, stills, watermark
 
 SAMPLE = [
-    ("hag_sayed", "أنا من غير ما أدفع قرش عارف الحل."),
+    ("hag_sayed", "أنا من غير ما أدفع ولا قرش، عارف الحل."),
     ("om_kareem", "مفيش حاجة اسمها كده في بيتي."),
     ("kareem", "ده مش فشل، ده نسخة تجريبية."),
     ("nonna", "طبعاً. وأنا اللي هصلّح الدنيا لوحدي؟"),
