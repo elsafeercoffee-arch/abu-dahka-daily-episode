@@ -45,7 +45,7 @@ jobs:
           IMAGE_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/image
           TTS_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/tts
           MEDIA: ${{ vars.MEDIA || 'off' }}   # flip with repo variable MEDIA=on (Settings > Secrets and variables > Actions > Variables)
-          CHANNEL: "@mros_official"
+          CHANNEL: "-1005761879850"   # the channel id, stable even when the username changes
           OWNER_ID: "6062657045"
           FORCE: ${{ github.event.inputs.force }}
           RENDER_ONLY: ${{ github.event.inputs.render_only }}

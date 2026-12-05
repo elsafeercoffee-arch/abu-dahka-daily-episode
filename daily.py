@@ -13,6 +13,25 @@ from zoneinfo import ZoneInfo
 TOKEN = os.environ["TELEGRAM_BOT_TOKEN"]
 KEY = os.environ.get("GEMINI_API_KEY", "")
 CHANNEL = os.environ["CHANNEL"]
+CHANNEL_ID = [CHANNEL]
+KNOWN_CHANNEL_ID = "-1005761879850"        # the chat id actually used for every send; usernames change, ids do not
+
+
+def chat_id():
+    """The channel's numeric id. A username can be changed or released, which breaks sending
+    with 'chat not found', so the id is resolved once and reused."""
+    if CHANNEL_ID[0] != CHANNEL:
+        return CHANNEL_ID[0]
+    if CHANNEL.lstrip("-").isdigit():
+        CHANNEL_ID[0] = CHANNEL
+        return CHANNEL_ID[0]
+    try:
+        r = tg("getChat", chat_id=CHANNEL)
+        CHANNEL_ID[0] = str(r["id"])
+    except Exception as e:
+        print("channel id lookup failed:", str(e)[:120], flush=True)
+        CHANNEL_ID[0] = KNOWN_CHANNEL_ID
+    return CHANNEL_ID[0]
 OWNER = int(os.environ["OWNER_ID"])
 # Free tier allows 20 generate-content requests per day PER MODEL, so a 429 on one model is not a dead run:
 # walk the chain until a model answers. 2.5-flash was retired for new API keys.
@@ -334,12 +353,13 @@ def channel_link():
     if _LINK[0]:
         return _LINK[0]
     try:
-        r = tg("getChat", chat_id=CHANNEL)
+        r = tg("getChat", chat_id=chat_id())
         _LINK[0] = ("https://t.me/" + r["username"]) if r.get("username") else (r.get("invite_link") or "")
     except Exception as e:
         print("getChat failed:", str(e)[:120], flush=True)
     if not _LINK[0]:
-        _LINK[0] = "https://t.me/" + CHANNEL.lstrip("@")
+        _LINK[0] = ("https://t.me/ai_architct" if CHANNEL.lstrip("-").isdigit()
+                    else "https://t.me/" + CHANNEL.lstrip("@"))
     return _LINK[0]
 
 
@@ -563,7 +583,7 @@ def check(ep):
 def votes_text(s):
     if not s.get("poll_msg_id"): return "لا يوجد"
     try:
-        p = tg("stopPoll", chat_id=CHANNEL, message_id=s["poll_msg_id"])
+        p = tg("stopPoll", chat_id=chat_id(), message_id=s["poll_msg_id"])
         return "، ".join(f'{o["text"]}: {o["voter_count"]}' for o in p["options"])
     except Exception as e:
         print("stopPoll failed", e); return "لا يوجد"
@@ -616,15 +636,15 @@ LINES = [
 def post(ep, n):  # unused: no episode publishes as text any more
     line = LINES[(n - 1) % len(LINES)]
     text = f'🎬 الحلقة {n}: {ep["title"]}\n\n{ep["body"]}\n\n{line}\n\n© Copyright Sovereign_Master architect 01102144466'
-    for i in range(0, len(text), 4000): tg("sendMessage", chat_id=CHANNEL, text=text[i:i + 4000])
-    return tg("sendPoll", chat_id=CHANNEL, question=ep["poll_question"], options=ep["poll_options"], is_anonymous=True)["message_id"]
+    for i in range(0, len(text), 4000): tg("sendMessage", chat_id=chat_id(), text=text[i:i + 4000])
+    return tg("sendPoll", chat_id=chat_id(), question=ep["poll_question"], options=ep["poll_options"], is_anonymous=True)["message_id"]
 
 
 def tg_video(path, caption):
     """Upload the episode video with supports_streaming. Multipart, stdlib only."""
     boundary = "----abadahka" + str(int(time.time()))
     parts = []
-    for k, v in (("chat_id", CHANNEL), ("caption", caption[:1024]), ("supports_streaming", "true"),
+    for k, v in (("chat_id", chat_id()), ("caption", caption[:1024]), ("supports_streaming", "true"),
                  ("reply_markup", share_markup(caption.split("\n")[0]))):
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="video"; filename="episode.mp4"\r\n'
@@ -1025,7 +1045,7 @@ def main():
         except Exception as e:
             fail_no_publish("send", "إرسال الفيديو فشل: " + str(e)[:200], s, n)
             return
-        s["poll_msg_id"] = tg("sendPoll", chat_id=CHANNEL, question=ep["poll_question"],
+        s["poll_msg_id"] = tg("sendPoll", chat_id=chat_id(), question=ep["poll_question"],
                               options=ep["poll_options"], is_anonymous=True)["message_id"]
     except Exception as e:
         fail_no_publish("send", "النشر فشل: " + str(e)[:200], s, n)
