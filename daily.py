@@ -5,6 +5,7 @@ from OWNER_ID in a private chat are looked at (for /stop /start /status)."""
 import hashlib, json, os, re, sys, time, subprocess, urllib.request, urllib.error, urllib.parse, glob
 import captions
 import characters
+import stillcheck
 import stills
 import watermark
 import geminivoice
@@ -394,6 +395,21 @@ def make(ep, n, workdir, gemini_key=""):
     for i, p in enumerate(prompts):
         ip = os.path.join(workdir, f"img_{i}.png")
         if fetch_image(p, ip):
+            ok, note = stillcheck.check(ip)
+            if ok is True:
+                images.append(ip)
+                continue
+            # a new still nobody has verified loses to one a person has already looked at: a prompt
+            # change cannot clean a defect baked into a picture, and a mangled bubble reads as a
+            # mistake on screen. Unknown counts as unverified, never as clean.
+            if pool:
+                import shutil as _sh
+                _sh.copy(pool[i % len(pool)], ip)
+                images.append(ip)
+                print(f"  still {i} unverified ({note}): using cleared library still "
+                      f"{os.path.basename(pool[i % len(pool)])}", flush=True)
+                continue
+            print(f"  still {i} unverified ({note}) and no cleared library still left: keeping it", flush=True)
             images.append(ip)
             continue
         # the image route is a nice-to-have: an existing still from the library keeps the video alive

@@ -60,5 +60,81 @@
    "file": "still_15.png",
    "source": "/tmp/full2/img_2.png"
   }
+ ],
+ "audit": {
+  "date": "2026-12-05",
+  "by": "task agent, looked at each still by eye at full 1024x1024",
+  "rule": "no drawn lettering anywhere: speech bubbles, signs, plaques, screens with characters, or garbled script lines",
+  "cleared": [
+   {
+    "file": "still_01.png",
+    "note": "clear; only an abstract squiggle on a card and a $ on the banknote, no lettering"
+   },
+   {
+    "file": "still_03.png",
+    "note": "clear; rooftop, no text anywhere"
+   },
+   {
+    "file": "still_06.png",
+    "note": "clear; rooftop at sunset, no text"
+   },
+   {
+    "file": "still_08.png",
+    "note": "clear; kitchen, appliance displays are dots only"
+   },
+   {
+    "file": "still_09.png",
+    "note": "clear; rooftop family shot, no text"
+   },
+   {
+    "file": "still_10.png",
+    "note": "clear; living room, book has faint non-letter scribbles"
+   },
+   {
+    "file": "still_11.png",
+    "note": "clear; kitchen, book spines and wall panel are blank lines, phone screen is dark"
+   },
+   {
+    "file": "still_12.png",
+    "note": "clear; rooftop with bunting, no text"
+   },
+   {
+    "file": "still_14.png",
+    "note": "clear; kitchen, fridge display is coloured dots only"
+   },
+   {
+    "file": "still_15.png",
+    "note": "clear; rooftop, no text"
+   }
+  ],
+  "rejected": [
+   {
+    "file": "still_02.png",
+    "reason": "electricity meter screens show formed characters (19 28 / 88 00 / AU 00) - text on a screen"
+   },
+   {
+    "file": "still_04.png",
+    "reason": "two framed wall plaques filled with garbled glyphs, plus a $ mark on the banknote"
+   },
+   {
+    "file": "still_05.png",
+    "reason": "water-heater display shows formed characters (0-:0) and a wall panel with line marks"
+   },
+   {
+    "file": "still_07.png",
+    "reason": "open book and papers filled with garbled script lines that read as text"
+   },
+   {
+    "file": "still_13.png",
+    "reason": "necklace pendant carries garbled Latin letters (ZURAK-like), plus $ marks on the banknotes"
+   }
+  ]
+ },
+ "unusable": [
+  "still_02.png",
+  "still_04.png",
+  "still_05.png",
+  "still_07.png",
+  "still_13.png"
  ]
 }
