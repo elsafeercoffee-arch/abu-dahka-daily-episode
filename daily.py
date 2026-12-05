@@ -254,7 +254,7 @@ def beat_motion(text):
     words = len(t.split())
     if any(b in t for b in BITS):
         return "punch"
-    if t.endswith(("!", "؟")) or t[-2:] in ("! ", "؟ "):
+    if "!" in t or "؟" in t:
         return "punch"
     if words <= 6:
         return "drift"
