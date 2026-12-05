@@ -3,6 +3,7 @@ voice, burned captions, watermark, ending on both handles."""
 import json, os, re, sys, time
 
 import captions, daily, geminivoice, stills, watermark
+import fusha
 
 CAPTION = ("شارك أصدقائك في الضحكة\n"
            "القناة: https://t.me/ai_architct\n"
@@ -71,6 +72,9 @@ def speak_lines(work):
 
 
 def main():
+    fok, fwhy = fusha.check(" ".join(LINES), label="سطور البرومو")
+    if not fok:
+        raise SystemExit("PROMO HELD, formal Arabic: " + fwhy)
     work = "/tmp/promo"
     os.makedirs(work, exist_ok=True)
     segs = [(daily.NARRATOR, l) for l in LINES]
@@ -119,6 +123,16 @@ def main():
               "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
               "-shortest", "-movflags", "+faststart", out], cwd=work)
     print("PROMO", out, round(daily.duration(out), 2), "s", flush=True)
+    try:
+        t = daily.stt_file(out, work)
+        tok, twhy = fusha.check_transcript(t.get("text") or "", " ".join(LINES))
+        print("PROMO_TRANSCRIPT", (t.get("text") or "")[:400], "| fusha:", twhy or "clean", flush=True)
+        if not tok:
+            raise SystemExit("PROMO HELD, the spoken audio is formal: " + twhy)
+    except SystemExit:
+        raise
+    except Exception as e:
+        print("promo transcript check skipped:", str(e)[:120], flush=True)
     return out
 
 

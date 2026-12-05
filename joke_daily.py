@@ -4,6 +4,7 @@ the gate is never posted: the slot is skipped and the owner is told why."""
 import json, os, subprocess, sys, time
 
 import daily as d
+import fusha
 import jokeclip as jc
 
 STATE = "jokes_state.json"
@@ -52,8 +53,9 @@ def gen_joke():
             continue
         if not j or not (14 <= len(j.split()) <= 45):
             continue
-        if d.msa_hits(j) > 1:
-            print("writer returned MSA, retry", flush=True)
+        fok, fwhy = fusha.check(j, label="النكتة")
+        if not fok:
+            print("writer returned fusha, retry:", fwhy, flush=True)
             continue
         return j
     return ""

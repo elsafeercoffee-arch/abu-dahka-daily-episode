@@ -19,8 +19,9 @@ import captions
 import characters
 import stills
 import watermark
-import daily_v12 as d
+import daily as d
 import geminivoice
+import fusha
 
 WORKER = "https://abu-dahka-bot.elsafeercoffee.workers.dev"
 IMAGE_ENDPOINT = os.environ.get("IMAGE_ENDPOINT", WORKER + "/image")
@@ -216,6 +217,9 @@ def joke_gate(clip, joke, ass_path, model, registry_path=JOKE_REGISTRY):
     """(ok, reason, info). Same bar as an episode: approved voice and model, Arabic,
     matches the joke, no dead air, captions present, never a repeat of a published joke."""
     reasons = []
+    fok, fwhy = fusha.check(joke, label="النكتة")
+    if not fok:
+        reasons.append(fwhy)
     if model != APPROVED_MODEL:
         reasons.append("الموديل %s مش المعتمد" % (model or "؟"))
     if not os.path.exists(ass_path) or "Dialogue:" not in open(ass_path, encoding="utf-8").read():
@@ -238,6 +242,9 @@ def joke_gate(clip, joke, ass_path, model, registry_path=JOKE_REGISTRY):
     match = round(len(want & got) / max(1, len(want)), 2)
     if match < 0.5:
         reasons.append("الترانسكريبت مش مطابق (%.2f)" % match)
+    fok, fwhy = fusha.check_transcript(t.get("text"), joke)
+    if not fok:
+        reasons.append(fwhy)
     try:
         reg = json.load(open(registry_path, encoding="utf-8"))
     except Exception:
@@ -275,6 +282,16 @@ def main():
     jokes = [j.strip() for j in open(jokes_file, encoding="utf-8").read().split("\n\n") if j.strip()]
     if not jokes:
         raise SystemExit("no jokes")
+    clean_jokes = []
+    for j in jokes:
+        fok, fwhy = fusha.check(j, label="النكتة")
+        if fok:
+            clean_jokes.append(j)
+        else:
+            print("FUSHA_REJECT", j[:60], fwhy, flush=True)
+    jokes = clean_jokes
+    if not jokes:
+        raise SystemExit("every joke in this batch is formal Arabic")
     files, _ = speak_jokes(jokes, work)
     made = []
     model = ""

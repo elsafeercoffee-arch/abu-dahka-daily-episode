@@ -8,6 +8,7 @@ import characters
 import stills
 import watermark
 import geminivoice
+import fusha
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -591,10 +592,14 @@ def parse_json(t):
 
 LABEL = re.compile(r"^\s*(مشهد\s*\d+.*|[-*=_#]{3,})\s*$")
 
+DIAC = "\u0610-\u061A\u064B-\u065F\u0670\u06D6-\u06ED\u0640"
+
 def tidy(body):
-    """No scene labels or dividers: keep one continuous story."""
+    """No scene labels or dividers: keep one continuous story. Diacritics go too: tanwin
+    (أصلاً، كثيراً) is a formal spelling habit that would otherwise reach the captions."""
     keep = [ln for ln in (body or "").split("\n") if not LABEL.match(ln)]
-    return re.sub(r"\n{3,}", "\n\n", "\n".join(keep)).strip()
+    txt = re.sub(r"\n{3,}", "\n\n", "\n".join(keep)).strip()
+    return re.sub("[" + DIAC + "]", "", txt)
 
 
 MSA = ["طبعاً", "تقريباً", "جداً", "أيضاً", "لكن", "هذا", "هذه", "هؤلاء", "ماذا", "لماذا", "كيف",
@@ -610,14 +615,16 @@ EGY_FIX = """حوّل النص ده لمصري بلدي زي ما المصريي
 النص:
 """
 
-def egyptianize(ep):
-    """Rewrite MSA leftovers into Egyptian; keep the jokes. Best effort."""
+def egyptianize(ep, extra=""):
+    """Rewrite MSA leftovers into Egyptian; keep the jokes. Best effort. `extra` carries the
+    fusha gate's own findings, so a script the gate rejected for a formal line gets one more
+    rewrite even when the old word list found nothing."""
     blob = ep["body"] + " " + ep.get("poll_question", "") + " " + " ".join(ep.get("poll_options", []))
     hits = msa_hits(blob)
-    if not hits:
+    if not hits and not extra:
         return ep, []
     try:
-        ask = EGY_FIX + json.dumps({"body": ep["body"], "poll_question": ep.get("poll_question", ""),
+        ask = EGY_FIX + (("اللي اتلقط من بوابة الفصحى: " + extra + "\n") if extra else "") + json.dumps({"body": ep["body"], "poll_question": ep.get("poll_question", ""),
                                     "poll_options": ep.get("poll_options", [])}, ensure_ascii=False)
         fixed = parse_json(_call(ask, json_mode=True))
         if fixed.get("body"):
@@ -631,6 +638,8 @@ def egyptianize(ep):
     blob = ep["body"] + " " + ep.get("poll_question", "") + " " + " ".join(ep.get("poll_options", []))
     return ep, msa_hits(blob)
 
+LAST_FUSHA = [""]
+
 def check(ep):
     try:
         ep["body"] = b = tidy(ep["body"])
@@ -641,6 +650,10 @@ def check(ep):
     except Exception: return False
     blob = ep["title"] + b + ep["poll_question"] + " ".join(opts)
     if any(w in blob for w in BANNED): return False
+    ok, why = fusha.check(b + " " + ep["poll_question"] + " " + " ".join(opts), label="سكريبت الحلقة")
+    LAST_FUSHA[0] = "" if ok else why
+    if not ok:
+        return False
     try:
         v = gemini_text_safe("اقرأ النص ده وجاوب بكلمة واحدة بس: SAFE لو مفيهوش دين أو سياسة أو ناس حقيقيين أو إهانة أو تمييز أو شتيمة، غير كده UNSAFE.\n\n" + blob)
         return v.strip().upper().startswith("SAFE")
@@ -662,7 +675,10 @@ def write_episode(s, ser, n):
         try:
             ep = parse_json(gemini(PROMPT.format(memory=memory[-6000:], votes=votes, n=n, **cb)))
             ep, left = egyptianize(ep)
-            print("msa leftovers:", left)
+            if not check(ep) and LAST_FUSHA[0]:
+                print("fusha gate rejected, rewriting:", LAST_FUSHA[0][:160], flush=True)
+                ep, left = egyptianize(ep, extra=LAST_FUSHA[0])
+            print("msa leftovers:", left, "| fusha:", LAST_FUSHA[0] or "clean", flush=True)
             if check(ep): return ep
         except Exception as e: print("write failed", e)
     return None
@@ -676,6 +692,10 @@ def backup(s, n=None):
         try:
             ep = json.load(open(f, encoding="utf-8"))
         except Exception:
+            continue
+        fok, fwhy = fusha.check(ep.get("body") or "", label=f)
+        if not fok:
+            print("backup %s skipped: formal Arabic (%s)" % (f, fwhy[:120]), flush=True)
             continue
         if n is not None and int(ep.get("chain") or -1) != int(n):
             print("backup %s skipped: written for episode %s, need %s" % (f, ep.get("chain"), n), flush=True)
@@ -691,16 +711,16 @@ def backup(s, n=None):
     return None
 
 LINES = [
-    "لو ضحكت النهاردة، ابعت القناة لواحد زعلان: t.me/mros_official",
-    "الحاج سيد بيقول: اللي ما يشيّرش القناة هيدفع فاتورة الواي فاي 😅 t.me/mros_official",
-    "عجبتك الحلقة؟ دوس ❤️ أو 😂 وابعتها لصاحبك اللي محتاج ضحكة. t.me/mros_official",
-    "حنفي بيأكد 100%... تقريباً... إن مشاركة القناة بتزوّد الضحك. t.me/mros_official",
-    "أم كريم قالت: شيّروا القناة وإلا مفيش عشا 😄 t.me/mros_official",
-    "كل ❤️ بتفرق معانا، وكل شير بيجيب لنا ناس جداد يضحكوا معاك. t.me/mros_official",
+    "لو ضحكت النهاردة، ابعت القناة لواحد زعلان: {link}",
+    "الحاج سيد بيقول: اللي ما يشيّرش القناة هيدفع فاتورة الواي فاي 😅 {link}",
+    "عجبتك الحلقة؟ دوس ❤️ أو 😂 وابعتها لصاحبك اللي محتاج ضحكة. {link}",
+    "حنفي بيأكد 100%... تقريباً... إن مشاركة القناة بتزوّد الضحك. {link}",
+    "أم كريم قالت: شيّروا القناة وإلا مفيش عشا 😄 {link}",
+    "كل ❤️ بتفرق معانا، وكل شير بيجيب لنا ناس جداد يضحكوا معاك. {link}",
 ]
 
 def post(ep, n):  # unused: no episode publishes as text any more
-    line = LINES[(n - 1) % len(LINES)]
+    line = LINES[(n - 1) % len(LINES)].replace("{link}", channel_link())
     text = f'🎬 الحلقة {n}: {ep["title"]}\n\n{ep["body"]}\n\n{line}\n\n© Copyright Sovereign_Master architect 01102144466'
     for i in range(0, len(text), 4000): tg("sendMessage", chat_id=chat_id(), text=text[i:i + 4000])
     return tg("sendPoll", chat_id=chat_id(), question=ep["poll_question"], options=ep["poll_options"], is_anonymous=True)["message_id"]
@@ -800,20 +820,25 @@ STT_URL = os.environ.get("TTS_ENDPOINT", "https://abu-dahka-bot.elsafeercoffee.w
 def _spoken_text(ep, n):
     return " ".join(clean(t) for _, t in segments(ep, n))
 
+def stt_file(video, workdir):
+    """Transcribe a finished file with the worker's recogniser. (dict, or raise)"""
+    mp3 = os.path.join(workdir, "verify.mp3")
+    sh(["ffmpeg", "-y", "-v", "error", "-i", video, "-vn", "-ac", "1", "-ar", "16000",
+        "-b:a", "64k", mp3])
+    with open(mp3, "rb") as f:
+        audio = f.read()
+    req = urllib.request.Request(STT_URL, data=audio, method="POST",
+        headers={"content-type": "audio/mpeg", "user-agent": "abu-dahka-daily/1.0",
+                 "x-image-secret": os.environ.get("IMAGE_SECRET", "")})
+    with urllib.request.urlopen(req, timeout=180) as r:
+        return json.load(r)
+
+
 def verify_voice(video, workdir, ep, n):
     """Transcribe the finished narration and check it is the Egyptian script we wrote."""
     out = {"ok": False, "reason": "", "language": "", "text": "", "model": "", "match": 0.0}
     try:
-        mp3 = os.path.join(workdir, "verify.mp3")
-        sh(["ffmpeg", "-y", "-v", "error", "-i", video, "-vn", "-ac", "1", "-ar", "16000",
-            "-b:a", "64k", mp3])
-        with open(mp3, "rb") as f:
-            audio = f.read()
-        req = urllib.request.Request(STT_URL, data=audio, method="POST",
-            headers={"content-type": "audio/mpeg", "user-agent": "abu-dahka-daily/1.0",
-                     "x-image-secret": os.environ.get("IMAGE_SECRET", "")})
-        with urllib.request.urlopen(req, timeout=180) as r:
-            j = json.load(r)
+        j = stt_file(video, workdir)
         out["language"] = (j.get("language") or "").strip()
         out["text"] = (j.get("text") or "").strip()
     except Exception as e:
@@ -834,6 +859,11 @@ def verify_voice(video, workdir, ep, n):
     out["match"] = round(len(want & got) / max(1, len(want)), 2)
     if out["match"] < 0.35:
         out["reason"] = "transcript does not match the written script (match %.2f)" % out["match"]
+        return out
+    ok_f, why_f = fusha.check_transcript(out["text"], _spoken_text(ep, n))
+    out["fusha"] = "" if ok_f else why_f
+    if not ok_f:
+        out["reason"] = why_f
         return out
     # no dead air: narration must fill the video. A segment whose audio is shorter than
     # its video window, or a padded intro, shows up here as one long silent stretch.
@@ -928,9 +958,9 @@ def voice_gate(video, workdir, ep, n, s):
     v = verify_voice(video, workdir, ep, n)
     LAST_VERIFY = v
     stamp = "%s|%s" % (APPROVED_VOICE, v.get("model") or "unknown")
-    line = "%s lang=%s match=%s gap=%s model=%s ok=%s reason=%s text=%s" % (
+    line = "%s lang=%s match=%s gap=%s model=%s ok=%s fusha=%s reason=%s text=%s" % (
         datetime.now(CAIRO).strftime("%Y-%m-%d %H:%M"), v["language"], v["match"], v.get("max_gap"),
-        v.get("model", ""), v["ok"], v["reason"], v["text"][:400])
+        v.get("model", ""), v["ok"], v.get("fusha") or "clean", v["reason"], v["text"][:400])
     try:
         with open("voice_check.log", "a", encoding="utf-8") as f:
             f.write(line + "\n")
@@ -1103,7 +1133,7 @@ def main():
         wait = -late_min * 60
         print(f"waiting {wait}s for 21:00 Cairo"); time.sleep(wait)
 
-    line = LINES[(n - 1) % len(LINES)]
+    line = LINES[(n - 1) % len(LINES)].replace("{link}", channel_link())
     cap = episode_caption(ep, n)
     try:
         try:
