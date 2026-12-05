@@ -177,3 +177,7 @@ The daily runner's patch, applied cleanly with `git am`. `jokeclip.py` only:
 - `loudness.finish()` moved out of `main()` and into `render_clip()`, so every clip gets the -14 LUFS chain even when it is rendered on its own, and the old `-af loudnorm=I=-16` is gone. Clips used to land near -16.8; they should now land near -14 with the rest of the channel.
 
 The runner proved it with a real render and checked the frames before sending it.
+
+## Key 20 (added Dec 5 14:36 Cairo)
+
+`GEMINI_API_KEY_20` is set on worker `abu-dahka-bot` and the worker's chain now walks `GEMINI_API_KEY`..`_24` (patched and deployed 14:14 Cairo; all 28 pre-existing bindings kept). A missing binding is filtered out, so `_21`..`_24` cost nothing until the owner makes more accounts. Verified live 14:36: a one-word voice call on the approved model returned audio (TTS 200). Free tier, same per-project per-model per-day bucket as the others, resets around 10:00 Cairo. Nothing in the repo or the GitHub secrets needs changing for a new key: clip voice and images go through the worker.

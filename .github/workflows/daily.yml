@@ -10,6 +10,9 @@ on:
       render_only:
         description: "render the video with captions and upload it, post nothing"
         default: "no"
+      prerender:
+        description: "render one pre-gated backup episode for tonight, commit it, post nothing"
+        default: "no"
 permissions:
   contents: write
 concurrency: daily-episode
@@ -38,6 +41,7 @@ jobs:
         run: ffmpeg -hide_banner -filters | grep -q drawtext || (echo "ffmpeg here has no drawtext, the watermark would be missing" && exit 1)
       - name: Run
         id: run
+        if: ${{ github.event.inputs.prerender != 'yes' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -56,6 +60,23 @@ jobs:
           CAST_MAX: "7"
           CAST_GAP_SECS: "25"   # one TTS request per project per minute on the free tier   # the day's voice allowance: one episode plus five clips
         run: python daily.py
+      - name: Pre-render a backup episode (prerender runs)
+        id: prerender
+        if: ${{ github.event.inputs.prerender == 'yes' }}
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          IMAGE_SECRET: ${{ secrets.IMAGE_SECRET }}
+          IMAGE_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/image
+          TTS_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/tts
+          CHANNEL: "-1005761879850"
+          OWNER_ID: "6062657045"
+          FONTS_SRC: fonts
+          VOICES: "on"
+          CAST_MAX: "7"
+          CAST_GAP_SECS: "25"
+        run: python3 prerender.py 1
       - name: Upload the render (render_only runs)
         if: ${{ github.event.inputs.render_only == 'yes' }}
         uses: actions/upload-artifact@v4
