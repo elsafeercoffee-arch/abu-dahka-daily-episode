@@ -139,47 +139,108 @@ def split_joke(joke):
     return parts[:-1], parts[-1]
 
 
-def _wrap(text, width=26):
-    """Even rows, with the quote kept whole: a row never ends right after a «, so a spoken
-    phrase like «يا دكتور» is never cut in two across lines. Rows are balanced so no line is
-    left holding one leftover word."""
+# words that only make sense with the word after them: a row may not end on one
+BIND_FWD = {"إن", "ما", "يا", "من", "في", "فيه", "على", "عن", "إلى", "عشان", "لما", "لو",
+            "بس", "و", "أو", "اللي", "قال", "وقال", "له", "له:", "إنه", "كان", "هو", "هي",
+            "ده", "دي", "أصل", "طب", "يعني"}
+# fixed pairs that are never cut, however the row falls
+PAIRS = {("كل", "ما"), ("يا", "دكتور"), ("إن", "شاء"), ("على", "طول"), ("عشان", "كده"),
+         ("ده", "اللي"), ("مفيش", "حاجة"), ("يا", "جماعة"), ("يا", "حاج"), ("يا", "أبلة"),
+         ("اللي", "هو"), ("كل", "حاجة")}
+
+
+def _clean(w):
+    return w.strip("«»،.:!؟?\"'()")
+
+
+def _allowed_breaks(words):
+    """Indexes i where a row may end after words[i]."""
+    ok = []
+    for i in range(len(words) - 1):
+        a, b = _clean(words[i]), _clean(words[i + 1])
+        if words[i][-1:] in "،.:!؟?»":
+            ok.append(i)          # a clause always ends here
+            continue
+        if (a, b) in PAIRS:
+            continue
+        if "«" in words[i] and "»" not in words[i]:
+            continue
+        if a in BIND_FWD:
+            continue
+        ok.append(i)
+    return ok
+
+
+def _split_clause(text, width):
+    """Split one clause that is too wide for a row, at the safest breaks, balanced."""
     words = text.split()
     if not words:
         return []
-    # a break is forbidden between a word that opens a quote and the two words after it
-    glue = [False] * len(words)
-    for i, w in enumerate(words):
-        if "«" in w and "»" not in w:
-            for j in (i, i + 1):
-                if j + 1 < len(words):
-                    glue[j] = True
     total = len(" ".join(words))
-    n = max(1, -(-total // width))
-    if n == 1:
+    k = max(1, -(-total // width))
+    if k == 1:
         return [" ".join(words)]
-    rows, i = [], 0
-    left = len(words)
-    for r in range(n):
-        take = -(-left // (n - r))
-        take = max(1, take)
-        while i + take < len(words) and glue[i + take - 1]:
-            take += 1                      # never cut inside an opened quote
-        if i + take >= len(words):
-            take = len(words) - i
-        rows.append(" ".join(words[i:i + take]))
-        i += take
-        left -= take
-        if i >= len(words):
+    allowed = _allowed_breaks(words)
+    if not allowed:
+        return [" ".join(words)]
+    cum, run = [], 0
+    for w in words:
+        run += len(w) + 1
+        cum.append(run - 1)
+    chosen = []
+    for j in range(1, k):
+        target = total * j / float(k)
+        cands = [i for i in allowed if i not in chosen]
+        if not cands:
             break
+        chosen.append(min(cands, key=lambda i: abs(cum[i] - target)))
+    chosen = sorted(set(chosen))
+    rows, prev = [], 0
+    for i in chosen:
+        rows.append(" ".join(words[prev:i + 1]))
+        prev = i + 1
+    rows.append(" ".join(words[prev:]))
     return [r for r in rows if r]
+
+
+def _rows_for(text, width):
+    """Rows for one sentence. Whole clauses are packed into a row while they fit, so a break
+    lands after ، . : ! ? whenever it can; only a clause that is wider than a row is split,
+    and then only at a break where the phrase can end."""
+    clauses = [c.strip() for c in re.split(r"(?<=[،.:!؟?»])\s+", text) if c.strip()]
+    if not clauses:
+        return []
+    rows = []
+    for c in clauses:
+        if rows and len(rows[-1]) + 1 + len(c) <= width:
+            rows[-1] = rows[-1] + " " + c
+            continue
+        if len(c) <= width:
+            rows.append(c)
+        else:
+            rows.extend(_split_clause(c, width))
+    # a very short row never stands alone when the row after it can absorb it
+    i = 0
+    while i + 1 < len(rows):
+        if len(rows[i]) < width // 3 and len(rows[i]) + 1 + len(rows[i + 1]) <= width:
+            rows[i] = rows[i] + " " + rows[i + 1]
+            del rows[i + 1]
+            continue
+        i += 1
+    return rows
+
+
+def _wrap(text, width=26):
+    """Even rows for a whole line of text (used for the punchline)."""
+    return _rows_for(text, width)
 
 
 JOKE_FONT = 44          # big enough to read on a phone, small enough for the lower third
 JOKE_LINE_H = 62        # real line height: the boxes of two rows never touch
 JOKE_BOTTOM = 664       # baseline of the last line: a real margin from the bottom edge
 JOKE_TOP = 480          # nothing above this: the whole block lives in the lower third
-JOKE_MAX_ROWS = 3       # rows on screen at once, so the block never climbs into the faces
-JOKE_WRAP = 34
+JOKE_MAX_ROWS = 2       # two rows on screen at once: a longer sentence becomes two pages
+JOKE_WRAP = 32
 
 
 def _pages(rows, per=JOKE_MAX_ROWS):
@@ -190,7 +251,7 @@ def _sentence_pages(sentences, per=JOKE_MAX_ROWS):
     sentence's rows always stay together unless that one sentence is longer than a page."""
     pages, cur = [], []
     for sent in sentences:
-        rows = _wrap(sent, JOKE_WRAP)
+        rows = _rows_for(sent, JOKE_WRAP)
         if not rows:
             continue
         if len(rows) > per:                     # one very long sentence owns whole pages
@@ -238,6 +299,34 @@ def _windows(chars, total, tail=0.0):
     return wins
 
 
+BOX_CHAR_W = 12.5       # average advance of the caption face at 44 px, measured from the renders
+BOX_PAD_X = 30
+BOX_PAD_Y = 22
+
+
+def _box_shape(page, n):
+    """A translucent rounded plate sized to this page's rows, in the lower third."""
+    widest = max(len(r) for r in page) if page else 1
+    w = int(min(690, max(300, widest * BOX_CHAR_W + 2 * BOX_PAD_X)))
+    h = (n - 1) * JOKE_LINE_H + JOKE_FONT + 2 * BOX_PAD_Y
+    x0, x1 = 360 - w // 2, 360 + w // 2
+    y1 = JOKE_BOTTOM + 26
+    y0 = y1 - h
+    r = 18
+    c = 0.5523 * r
+    d = ("m %d %d l %d %d b %d %d %d %d %d %d l %d %d b %d %d %d %d %d %d "
+         "l %d %d b %d %d %d %d %d %d l %d %d b %d %d %d %d %d %d"
+         % (x0 + r, y0, x1 - r, y0,
+            x1 - r + c, y0, x1, y0 + r - c, x1, y0 + r,
+            x1, y1 - r,
+            x1, y1 - r + c, x1 - r + c, y1, x1 - r, y1,
+            x0 + r, y1,
+            x0 + r - c, y1, x0, y1 - r + c, x0, y1 - r,
+            x0, y0 + r,
+            x0, y0 + r - c, x0 + r - c, y0, x0 + r, y0))
+    return "{\\an7\\pos(0,0)\\p1}" + d + "{\\p0}"
+
+
 def joke_ass(joke, total, out_path, font=captions.FONT_NAME, tail=0.0):
     """The joke in pages inside the lower third: the setup first, then the punchline alone in the
     accent colour at the bottom. Every line is its own event on a real line height, the block never
@@ -256,6 +345,14 @@ def joke_ass(joke, total, out_path, font=captions.FONT_NAME, tail=0.0):
     wins = _windows(chars, float(total), tail=float(tail or 0.0))
     head = captions.HEADER.replace("Style: Cap,{font},46", "Style: Cap,{font},%d" % JOKE_FONT)
     head = head.format(font=font) if "{font}" in head else head
+    # a box style for the translucent plate behind each page
+    for ln in head.splitlines():
+        if ln.startswith("Style: Cap,"):
+            box = ln.replace("Style: Cap,", "Style: Box,", 1)
+            box = box.replace("&H00FFFFFF,&H00FFFFFF,&H00141414,&H8C000000", "&H60000000,&H60000000,&H60000000,&H60000000", 1)
+            box = box.replace(",0,0,0,0,100,100,0,0,1,6,2,2,", ",0,0,0,0,100,100,0,0,1,0,0,7,", 1)
+            head = head.replace(ln, ln + "\n" + box, 1)
+            break
     # the punchline gets its own style: one colour for the whole page, every clip
     for ln in head.splitlines():
         if ln.startswith("Style: Cap,"):
@@ -268,10 +365,12 @@ def joke_ass(joke, total, out_path, font=captions.FONT_NAME, tail=0.0):
         for k, page in enumerate(pages):
             a, b = wins[k]
             n = len(page)
+            f.write("Dialogue: 0,%s,%s,Box,,0,0,0,,%s\n"
+                    % (t(a), t(b), _box_shape(page, n)))
             for j, row in enumerate(page):
                 y = JOKE_BOTTOM - (n - 1 - j) * JOKE_LINE_H
                 style = "Punch" if is_punch[k] else "Cap"
-                f.write("Dialogue: 0,%s,%s,%s,,0,0,0,,{\\an2\\pos(360,%d)}%s\n"
+                f.write("Dialogue: 1,%s,%s,%s,,0,0,0,,{\\an2\\pos(360,%d)}%s\n"
                         % (t(a), t(b), style, y, row))
     return out_path
 
