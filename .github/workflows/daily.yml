@@ -50,6 +50,7 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
           RENDER_ONLY: ${{ github.event.inputs.render_only }}
           FONTS_SRC: fonts
+          VOICES: "on"   # every line in its character's voice, grouped per scene (8-10 requests)
         run: python daily.py
       - name: Upload the render (render_only runs)
         if: ${{ github.event.inputs.render_only == 'yes' }}

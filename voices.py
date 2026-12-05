@@ -71,30 +71,55 @@ def ass(lines, seg_files, total, path, work):
                     % (_ts(a), _ts(end), pop, line))
     open(path, "w", encoding="utf-8").write(head + "".join(rows))
     return path
-
-
 def narration_cast(segs, workdir, clean=None):
-    """Per-character narration for a full episode: one request per line, in that character's
-    voice, so captions bind to their own audio. Used only when VOICES=on."""
-    files, models = [], set()
-    for i, (voice, text) in enumerate(segs):
+    """Per-character narration for a full episode, grouped per scene.
+
+    Consecutive lines by the same character go into ONE request (the free tier charges per
+    request, not per word), and that request's audio is then cut per line so every caption
+    still binds to its own voice. A full episode is normally 8-10 requests, not one per line.
+
+    Fails closed: if any scene cannot be spoken, it raises, so a half-cast episode can never
+    be built and published.
+    """
+    lines = []                      # (speaker key, text)
+    for voice, text in segs:
         t = clean(text) if clean else text
         if not t:
             continue
-        key = cast.speaker_of(text)
-        d = os.path.join(workdir, "v%03d" % i)
+        lines.append((cast.speaker_of(text), t))
+    if not lines:
+        raise RuntimeError("nothing to speak")
+
+    # group consecutive lines by the same speaker
+    groups = []                     # [(key, [text, ...])]
+    for key, t in lines:
+        if groups and groups[-1][0] == key:
+            groups[-1][1].append(t)
+        else:
+            groups.append((key, [t]))
+
+    files, models = [], set()
+    for gi, (key, texts) in enumerate(groups):
+        d = os.path.join(workdir, "g%02d" % gi)
         os.makedirs(d, exist_ok=True)
-        path = geminivoice._speak_worker({"text": t, "voice": cast.voice_for(key)}, d)
+        payload = {"text": "\n".join(texts), "voice": cast.voice_for(key)}
+        raw = geminivoice._speak_worker(payload, d)
         try:
             models.add(open(os.path.join(d, "tts_model.txt")).read().strip())
         except Exception:
             pass
-        files.append(path)
+        if len(texts) == 1:
+            files.append(raw)
+        else:
+            sub = geminivoice.split_episode(raw, [(key, t) for t in texts], d)
+            files.extend(sub[1] if isinstance(sub, tuple) else sub)
+        print("  cast scene %d/%d %s %d line(s)" % (gi + 1, len(groups), key, len(texts)), flush=True)
     if len(models) > 1:
-        raise RuntimeError("mixed tts models across lines: %s" % sorted(models))
+        raise RuntimeError("mixed tts models across scenes: %s" % sorted(models))
     with open(os.path.join(workdir, "tts_model.txt"), "w") as f:
         f.write(models.pop() if models else "")
     audio = geminivoice._concat_with_gaps(files, workdir, "narration.mp3")
+    print("CAST_REQUESTS", len(groups), flush=True)
     return audio, files
 
 
