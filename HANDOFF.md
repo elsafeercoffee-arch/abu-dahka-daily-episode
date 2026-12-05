@@ -141,3 +141,13 @@ Two things made that work, do not undo them: the six-scene skeleton is stated in
 With the 11-request day the split is: cast 7 + 4 clips, or single narrator 1 + 5 clips and 5 spare for a promo.
 
 **The 12:30 clip slot produced no run at all** on Dec 5 (nothing between 10:30Z and 10:45Z; newest run was the 11:58 episode). The jokes worker does carry `35 10,13,16,18 * * *` UTC, so either the cron did not fire or its GitHub dispatch failed. Fix before relying on it: log the HTTP status of the dispatch call in the jokes worker, so the next silent slot is diagnosable in one read. The 10:00 slot only posted because it was dispatched by hand.
+
+## Dec 5 13:19: render_only does not write a script — it renders a stored one
+
+Two cast builds failed before spending anything with "cast needs 38 requests for 47 lines, budget is 7". Cause: `daily.py`'s `RENDER_ONLY` branch loads `sorted(glob("backup_*.json"))[0]` and renders it. It never calls the writer, so a render-only proof can never produce a cast-shaped script, and re-dispatching it changes nothing. The stored script is narrator-heavy: 47 lines, 38 voice switches.
+
+Working path for a cast episode: write the script first, through the real writer (`VOICES=on CAST_MAX=7`, the six-scene skeleton), then commit it as `backup_01.json` so the render-only run picks it up. Tonight's: 17 lines, 365 words, 7 blocks (narrator opening + six character scenes). Committed before run 47513812464.
+
+Also: the image worker was returning 502 on every call at 13:14-13:16; stills fallback covered it, so images are not a blocker, but it is worth a look.
+
+Keys 15-19 are all filled and deployed; the worker chain now runs through `GEMINI_API_KEY_19`. Deploy `GEMINI17_FILE`..`GEMINI19_FILE` the same way as the rest.
