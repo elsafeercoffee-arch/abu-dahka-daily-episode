@@ -106,3 +106,13 @@ Measured Dec 5 on the six-character sample: -17.8 LUFS / -2.8 dBTP before, -14.3
 His line "أنا من غير ما أدفع قرش عارف الحل" is not clear enough for the owner. A slower Charon re-take on the approved model (key 14, Dec 5 12:05, style asking for clear unhurried articulation) still transcribes as "أنا من غير مدفع إرش عارف الحل" — the same slur on "ما أدفع قرش". Waiting on his choice: (1) a different voice for the character — Iapetus first, then Gacrux, then Sadaltager, one request each; or (2) keep Charon and give the line air: "أنا من غير ما أدفع ولا قرش، عارف الحل". Do not spend a voice request on this until he picks.
 
 Files: `/downloads/cast_sample_v2.mp4` (six characters, new take, loudness applied), `/downloads/hag_sayed_retake.m4a`.
+
+## Dec 5 12:15: voice allowance exhausted everywhere
+
+Every key 1-14 is dry on `gemini-3.1-flash-tts-preview` (the worker returns 503 "tts unavailable" with a 429 from each key in the chain). So neither the promo nor a cast episode can be built until fresh accounts land. Owner is filling vault items "Gemini API key account 15".."19" (links minted 12:10, one-time, 7 days, return channel telegram).
+
+Order he set: **promo first on the first filled key (5 requests, one per line), then the cast episode on the next key (9 requests, grouped per scene)**. Two filled accounts cover both.
+
+Promo request count, for the record: 5 lines, all narrator voice, so one grouped block would be 1 request — but promo.py speaks one request per line on purpose, because five short lines in one request forces the per-line split to be guessed from silence, and that is the drift that made the text disagree with the voice. Do not "optimise" this without solving the split.
+
+Episode: `daily.yml` now sets `VOICES: "on"`, so the 20:20 run builds the cast episode by itself and fails closed (no half-cast publish). A render-only proof run 47506972973 succeeded at 11:58 with a single voice: 3:19, and it measured **-21.6 LUFS / -5.1 dBTP**, which is why the owner called the audio quiet. The loudness chain takes it to -14.
