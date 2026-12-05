@@ -17,33 +17,53 @@ LEAD = 10            # minutes before a slot that still counts (a run may fire a
 BLOCK_FROM = 20 * 60 + 45   # never post a joke 20:45-21:30 (the episode slot)
 LINE = "© Copyright Sovereign_Master architect 01102144466"
 
-PROMPT = """اكتب نكتة مصرية بلدي واحدة قصيرة، من 20 لـ 40 كلمة (تتقري في 10-25 ثانية)،
-بالعامية المصرية (لهجة القاهرة)، فكرة واحدة بس، من غير إيحاءات ولا سياسة ولا دين ولا شتيمة
-ولا كلام عن أشخاص حقيقيين.
-الشكل: جملة أو اتنين مقدمة بتشرح الموقف بوضوح، وبعدهم آخر جملة لوحدها هي القفلة اللي بتضحك.
-الوضوح أهم حاجة (قاعدة المالك): كلام مصري بسيط يتفهم من أول سماع وأول قراية، من غير كلمة
-مكسورة، ولا إشارة لحاجة محتاجة تعرفها قبل كده، ولا كلمة معناها مش واضح لواحد غريب.
+PROMPT = """اكتب نكتة مصرية بلدي واحدة قصيرة، من 16 لـ 30 كلمة (تتقري في 10-25 ثانية).
+قاعدة المالك (5 ديسمبر): خفيفة وبسيطة، الكلام واضح وبسيط، وبتضحك من أول مرة وبقوة.
+
+- موقف واحد بسيط من الحياة اليومية. مفيش طبقات ولا موقف ذكي محتاج تفكير.
+- كلام مصري عادي جدًا، أي واحد عنده 15 سنة يفهمه على طول. ممنوع تلاعب بالألفاظ، وممنوع جمل طويلة،
+  وممنوع لفة في الآخر محتاجة شرح.
+- القفلة في آخر جملة، لوحدها، ولازم تكون أضحك حاجة في النكتة، وتوصل من أول سماع.
+- لو النكتة محتاجة أي خلفية عشان تتفهم، فهي مرفوضة. قصيرة وخفيفة أحسن من طويلة وذكية.
+بالعامية المصرية (لهجة القاهرة)، من غير إيحاءات ولا سياسة ولا دين ولا شتيمة ولا كلام عن أشخاص حقيقيين.
+الشكل: جملة أو اتنين مقدمة بتشرح الموقف بوضوح، وبعدهم آخر جملة لوحدها هي القفلة.
 اكتب النكتة بس، من غير مقدمة ولا شرح.
 رجّع JSON بالشكل: {"joke": "النكتة"}"""
 
-CLEAR_PROMPT = """اقرا النكتة دي زي واحد غريب أول مرة يشوفها، من غير صوت. قرر بصراحة:
-هل بتتفهم من أول قراية؟ هل فيها كلمة مكسورة أو مش مصرية أو معناها مش واضح؟ هل فيها إشارة
-لحاجة لازم تعرفها قبل كده؟ هل القفلة واضحة وبتضحك؟
+CLEAR_PROMPT = """اقرا النكتة دي زي واحد عنده 15 سنة بيسمعها أول مرة، من غير صوت. قيّم بصراحة:
+- هل بتتفهم من أول قراية؟ فيها كلمة مكسورة أو مش مصرية أو معناها مش واضح؟
+- هل فيها إشارة لحاجة لازم تعرفها قبل كده؟
+- هل بسيطة وخفيفة، ولا فيها لفة أو تلاعب لفظي محتاج تفكير؟
+- هل القفلة في آخر جملة وبتضحك بقوة من أول مرة؟
 النكتة: %s
-رجّع JSON بس: {"clear": true أو false, "why": "سبب قصير بالعربي"}"""
+رجّع JSON بس: {"clear": true أو false, "simple": رقم من 1 لـ 10, "funny": رقم من 1 لـ 10, "why": "سبب قصير بالعربي"}"""
 
 
 def joke_is_clear(joke):
-    """The owner's rule (Dec 5): a stranger must understand the joke without the audio.
-    Fails closed: no answer from the reader means not cleared."""
+    """The owner's bar (Dec 5): a 15-year-old understands it first time, and it is funny on the
+    first hearing. The reader scores it; the thresholds are the writing bar, not the technical
+    gate. Fails closed: no answer from the reader means not cleared."""
     setup, punch = jc.split_joke(joke)
     if not setup or len(punch.split()) < 3:
         return False, "مفيش مقدمة وقفلة واضحين"
+    if len(punch.split()) > 10:
+        return False, "القفلة طويلة (%d كلمة)" % len(punch.split())
     for _ in range(2):
         try:
             v = json.loads(d.gemini(CLEAR_PROMPT % joke))
             if isinstance(v, dict) and "clear" in v:
-                return bool(v["clear"]), str(v.get("why", ""))[:120]
+                if not v["clear"]:
+                    return False, str(v.get("why", ""))[:120]
+                try:
+                    simple = int(v.get("simple") or 0)
+                    funny = int(v.get("funny") or 0)
+                except Exception:
+                    simple, funny = 0, 0
+                if simple and simple < 6:
+                    return False, "مش بسيطة كفاية (%d/10): %s" % (simple, str(v.get("why", ""))[:80])
+                if funny and funny < 6:
+                    return False, "مش مضحكة كفاية (%d/10): %s" % (funny, str(v.get("why", ""))[:80])
+                return True, "simple=%s funny=%s" % (simple, funny)
         except Exception as e:
             print("clarity reader failed:", str(e)[:100], flush=True)
     return False, "قارئ الوضوح ما ردّش"
@@ -87,14 +107,14 @@ def gen_joke():
                       + " | ".join(x[:60] for x in seen))
     except Exception:
         banned = ""
-    for _ in range(2):
+    for _ in range(3):
         try:
             raw = d.gemini(PROMPT + banned)
             j = (json.loads(raw) or {}).get("joke", "").strip()
         except Exception as e:
             print("writer failed:", str(e)[:120], flush=True)
             continue
-        if not j or not (14 <= len(j.split()) <= 45):
+        if not j or not (14 <= len(j.split()) <= 32):     # lighter and shorter: the owner's bar
             continue
         fok, fwhy = fusha.check(j, label="النكتة")
         if not fok:
