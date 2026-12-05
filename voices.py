@@ -103,7 +103,11 @@ def narration_cast(segs, workdir, clean=None, max_requests=None):
         raise RuntimeError("cast needs %d requests for %d lines, budget is %d: trim the scene changes "
                            "or run it single-voice" % (len(groups), len(lines), max_requests))
     files, models = [], set()
+    gap = float(os.environ.get("CAST_GAP_SECS", "25"))   # the free tier allows one TTS request per project per minute
     for gi, (key, texts) in enumerate(groups):
+        if gi and gap:
+            print("  waiting %.0fs for the per-minute window" % gap, flush=True)
+            time.sleep(gap)
         d = os.path.join(workdir, "g%02d" % gi)
         os.makedirs(d, exist_ok=True)
         payload = {"text": "\n".join(texts), "voice": cast.voice_for(key)}

@@ -52,7 +52,8 @@ jobs:
           FONTS_SRC: fonts
           # the one switch: set the repo variable CAST=on to build the episode in the six cast voices
           VOICES: "on"   # owner approved the six cast voices; flip to "off" for the single narrator
-          CAST_MAX: "7"   # the day's voice allowance: one episode plus five clips
+          CAST_MAX: "7"
+          CAST_GAP_SECS: "25"   # one TTS request per project per minute on the free tier   # the day's voice allowance: one episode plus five clips
         run: python daily.py
       - name: Upload the render (render_only runs)
         if: ${{ github.event.inputs.render_only == 'yes' }}
