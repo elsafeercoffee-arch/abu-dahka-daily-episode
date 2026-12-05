@@ -246,6 +246,43 @@ def narration(segs, workdir):
 
 
 # ---------- video ----------
+def beat_motion(text):
+    """Which camera move a line gets. Deterministic: the same line always gets the same move.
+    punch = a quick zoom punch on the joke, drift = a small sideways drift on a reaction,
+    push = a slow push on setup."""
+    t = (text or "").strip()
+    words = len(t.split())
+    if any(b in t for b in BITS):
+        return "punch"
+    if t.endswith(("!", "؟")) or t[-2:] in ("! ", "؟ "):
+        return "punch"
+    if words <= 6:
+        return "drift"
+    return "push"
+
+
+def motion_clip(img, secs, out, style, seed=0):
+    """One beat: a still with a camera move that matches the line."""
+    d = max(1.2, secs)
+    frames = max(2, int(d * FPS))
+    if style == "punch":            # fast in, then hold
+        z = "if(lte(on,%d),1+0.10*on/%d,1.10)" % (max(2, int(0.35 * FPS)), max(2, int(0.35 * FPS)))
+        x, y = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+    elif style == "drift":          # small sideways drift, almost still
+        z = "1.05"
+        x = "(iw-iw/zoom)*on/%d" % max(frames - 1, 1)
+        y = "ih/2-(ih/zoom/2)"
+    else:                           # slow push
+        z = "min(1+0.055*on/%d,1.09)" % max(frames - 1, 1)
+        x, y = "iw/2-(iw/zoom/2)", "ih/2-(ih/zoom/2)"
+    vf = (f"scale=1440:1440:force_original_aspect_ratio=increase,crop=1440:1440,"
+          f"zoompan=z='{z}':d={frames}:x='{x}':y='{y}':s={SIZE}x{SIZE}:fps={FPS},"
+          f"setsar=1,format=yuv420p")
+    sh(["ffmpeg", "-y", "-v", "error", "-loop", "1", "-i", img, "-t", f"{d:.2f}",
+        "-vf", vf, "-r", str(FPS), "-c:v", "libx264", "-preset", "veryfast",
+        "-pix_fmt", "yuv420p", out])
+
+
 def kenburns(img, secs, out, mode):
     d = max(2.0, secs)
     frames = int(d * FPS)
@@ -277,42 +314,45 @@ def pace_audio(audio, workdir):
     return out
 
 def build(images, audio, segs, seg_files, out, workdir):
+    """Cut on the beat: every line is its own clip with a move that matches it, hard cuts
+    between lines and scenes, then the captions and the watermark burned in one pass."""
     audio = pace_audio(audio, workdir)
     total = duration(audio)
     n = len(images)
-    each = (total + FADE * (n - 1)) / n
+    texts = [t for _, t in segs]
+    m = max(1, len(texts))
+    durs = [duration(f) for f in seg_files] if seg_files else []
+    if len(durs) != m:
+        durs = [total / m] * m
+    scale = (total / sum(durs)) if sum(durs) else 1.0
+    per = m / float(n)
     clips = []
-    for i, img in enumerate(images):
-        p = os.path.join(workdir, f"clip_{i}.mp4")
-        kenburns(img, each, p, i % 3)
+    for i, (text, dd) in enumerate(zip(texts, durs)):
+        img = images[min(int(i / per), n - 1)]
+        p = os.path.join(workdir, f"beat_{i:03d}.mp4")
+        motion_clip(img, dd * scale, p, beat_motion(text), i)
         clips.append(p)
-    # crossfade chain
-    args = ["ffmpeg", "-y", "-v", "error"]
-    for c in clips:
-        args += ["-i", c]
-    args += ["-i", audio]
-    fc = ""
-    prev = "[0:v]"
-    off = each - FADE
-    for i in range(1, n):
-        lab = f"[v{i}]"
-        fc += f"{prev}[{i}:v]xfade=transition=fade:duration={FADE}:offset={off:.3f}{lab};"
-        prev = lab
-        off += each - FADE
-    fc = fc.rstrip(";")
-    # Arabic captions, burned in: same words as the narration, timed by each line's own audio length
+    lst = os.path.join(workdir, "beats.txt")
+    with open(lst, "w") as f:
+        for c in clips:
+            f.write("file '%s'\n" % c)
+    joined = os.path.join(workdir, "beats.mp4")
+    sh(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst,
+        "-c", "copy", joined])
+
     captions.ensure_font(workdir)
     captions.build_ass(segs, seg_files, total, os.path.join(workdir, "captions.ass"))
-    fc += f";{prev}ass=captions.ass:fontsdir={captions.FONT_DIR}[vcap]"
-    prev = "[vcap]"
+    fc = f"[0:v]ass=captions.ass:fontsdir={captions.FONT_DIR}[vcap]"
     wm = watermark.chain(workdir)
+    last = "[vcap]"
     if wm:
-        fc += f";{prev}{wm}[vwm]"
-        prev = "[vwm]"
-    args += ["-filter_complex", fc, "-map", prev, "-map", f"{n}:a",
-             "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-             "-c:a", "aac", "-b:a", "96k", "-shortest", "-movflags", "+faststart", out]
-    sh(args, cwd=workdir)
+        fc += f";{last}{wm}[vwm]"
+        last = "[vwm]"
+    sh(["ffmpeg", "-y", "-v", "error", "-i", joined, "-i", audio,
+        "-filter_complex", fc, "-map", last, "-map", "1:a",
+        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "96k", "-shortest", "-movflags", "+faststart", out],
+       cwd=workdir)
     return out
 
 
