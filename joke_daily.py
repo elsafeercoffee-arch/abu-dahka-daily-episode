@@ -71,8 +71,8 @@ def from_pool():
 
 
 def main():
-    dry = os.environ.get("DRY") == "1"
-    force = os.environ.get("FORCE") == "yes"
+    dry = str(os.environ.get("DRY", "")).strip().lower() in ("1", "yes", "true")
+    force = str(os.environ.get("FORCE", "")).strip().lower() in ("1", "yes", "true")
     slot = slot_key()
     if not force and not slot:
         print("not a joke slot, nothing to do", flush=True)
