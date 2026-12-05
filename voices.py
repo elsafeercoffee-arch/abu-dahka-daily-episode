@@ -1,15 +1,17 @@
 """A casting sample: one line per character, each in its proposed voice, labelled on screen.
 Nothing is published and no episode changes until the owner approves."""
 import os
+import time
 
 import captions, cast, daily, geminivoice, stills, watermark
 
-# three characters, not six: enough to hear the casting and it keeps the day's TTS
-# allowance free for the episode and the five clips. The other three join later.
 SAMPLE = [
     ("hag_sayed", "أنا من غير ما أدفع قرش عارف الحل."),
     ("om_kareem", "مفيش حاجة اسمها كده في بيتي."),
     ("kareem", "ده مش فشل، ده نسخة تجريبية."),
+    ("nonna", "طبعاً. وأنا اللي هصلّح الدنيا لوحدي؟"),
+    ("hanafy", "معلومة مؤكدة مية في المية... تقريباً."),
+    ("abla_sawsan", "أنا سمعت حاجة. وأنا مش هسكت."),
 ]
 WORK = "/tmp/voices"
 FADE = 0.2
@@ -22,10 +24,19 @@ def _ts(x):
 
 def speak(work):
     files, models = [], set()
+    gap = float(os.environ.get("TTS_GAP_SECS", "0"))     # the free tier limits requests per minute, not just per day
     for i, (key, line) in enumerate(SAMPLE):
+        if i and gap:
+            print("  waiting %.0fs for the per-minute window" % gap, flush=True)
+            time.sleep(gap)
         d = os.path.join(work, "v%02d" % i)
         os.makedirs(d, exist_ok=True)
-        path = geminivoice._speak_worker({"text": line, "voice": cast.voice_for(key)}, d)
+        cached = os.path.join(d, "tts_raw.mp3")
+        if os.environ.get("TTS_REUSE") == "1" and os.path.exists(cached):
+            path = cached
+            print("  reuse", key, flush=True)
+        else:
+            path = geminivoice._speak_worker({"text": line, "voice": cast.voice_for(key)}, d)
         try:
             models.add(open(os.path.join(d, "tts_model.txt")).read().strip())
         except Exception:
@@ -54,9 +65,9 @@ def ass(lines, seg_files, total, path, work):
            "\\t(0,150,\\fscx108\\fscy108\\frz1.2)\\t(150,300,\\fscx100\\fscy100\\frz0)}")
     for i, ((key, line), (a, b)) in enumerate(zip(lines, times)):
         end = total if i == len(lines) - 1 else b
-        rows.append("Dialogue: 0,%s,%s,L,,0,0,0,,{\\an5\\pos(360,250)\\fad(60,0)}%s\\n"
+        rows.append("Dialogue: 0,%s,%s,L,,0,0,0,,{\\an5\\pos(360,250)\\fad(60,0)}%s\n"
                     % (_ts(a), _ts(end), cast.name_for(key)))
-        rows.append("Dialogue: 0,%s,%s,P,,0,0,0,,{\\an5\\pos(360,430)}%s%s\\n"
+        rows.append("Dialogue: 0,%s,%s,P,,0,0,0,,{\\an5\\pos(360,430)}%s%s\n"
                     % (_ts(a), _ts(end), pop, line))
     open(path, "w", encoding="utf-8").write(head + "".join(rows))
     return path
