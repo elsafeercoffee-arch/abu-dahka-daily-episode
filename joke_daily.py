@@ -120,7 +120,10 @@ def main():
                 print("dm failed:", str(e)[:100], flush=True)
         return
 
-    cap = "😂 نكتة اليوم\n\n%s\n\n%s" % (joke, LINE)
+    import re as _re
+    _parts = [x.strip() for x in _re.split(r"(?<=[.!؟?])\s+", joke) if x.strip()]
+    _punch = (_parts[-1] if _parts else joke)[:120]
+    cap = "«%s» — نكتة جديدة كل يوم على @ai_architct\n%s" % (_punch, LINE)
     if dry:
         print("DRY: would post", clip, "|", cap[:80], flush=True)
         return

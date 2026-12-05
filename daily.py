@@ -352,6 +352,20 @@ def make(ep, n, workdir, gemini_key=""):
 
 
 
+def caption_hook(ep, limit=95):
+    """The funniest line, short enough for a caption: the same line the video opens with."""
+    h = (hook_line(ep) or "").strip()
+    first = re.split(r"(?<=[.!؟?])\s+", h)[0] if h else ""
+    first = first or (ep.get("ending") or "").strip() or (ep.get("title") or "")
+    return first[:limit].strip()
+
+
+def episode_caption(ep, n):
+    return ('🎬 الحلقة %d: %s\n«%s»\nحلقة جديدة كل يوم ٩ بالليل. ابعت الحلقة للي هيضحك عليها.\n'
+            '© Copyright Sovereign_Master architect 01102144466'
+            % (n, ep.get("title", ""), caption_hook(ep)))
+
+
 BANNED = ["قرآن", "القرآن", "النبي", "الرسول", "الكنيسة", "الجامع", "الله ينتقم", "السيسي", "مبارك", "الإخوان",
           "كلب", "حمار", "شتيمة"]  # colors and names like "أسود"/"عبده" are fine: the safety pass judges meaning
 
@@ -674,7 +688,7 @@ def media(ep, n, line):
         path = make(ep, n, f"/tmp/ep_{n}", KEY)
     except Exception as e:
         print("media render failed:", str(e)[:300]); return
-    cap = f'🎬 الحلقة {n}: {ep["title"]}\n\n{line}\n\n© Copyright Sovereign_Master architect 01102144466'
+    cap = episode_caption(ep, n)
     try:
         tg_video(path, cap)
         print("video posted", path)
@@ -1047,7 +1061,7 @@ def main():
         print(f"waiting {wait}s for 21:00 Cairo"); time.sleep(wait)
 
     line = LINES[(n - 1) % len(LINES)]
-    cap = f'🎬 الحلقة {n}: {ep["title"]}\n\n{line}\n\n© Copyright Sovereign_Master architect 01102144466'
+    cap = episode_caption(ep, n)
     try:
         try:
             tg_video(path, cap)
