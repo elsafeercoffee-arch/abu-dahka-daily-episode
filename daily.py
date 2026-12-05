@@ -521,6 +521,28 @@ def save_state(s): json.dump(s, open("state.json", "w"), ensure_ascii=False, ind
 
 SERIES = "series.json"
 
+def sync_state(s, ser):
+    """state.json mirrors the chain that lives in series.json. If it is behind (an old commit, a
+    failed rebase, a run that died before saving), catch it up here, forward only, so a stale copy
+    can never resurrect an old episode number, fake a missed-day gap, or lose the last poll id."""
+    changed = []
+    if (ser.get("last_post_date") or "") > (s.get("last_post_date") or ""):
+        s["last_post_date"] = ser["last_post_date"]; changed.append("last_post_date")
+    if int(ser.get("episode") or 0) > int(s.get("episode") or 0):
+        s["episode"] = int(ser["episode"]); changed.append("episode")
+    eps = ser.get("episodes") or []
+    if eps:
+        last = eps[-1]
+        if last.get("poll_msg_id") and s.get("poll_msg_id") != last.get("poll_msg_id"):
+            s["poll_msg_id"] = last.get("poll_msg_id"); changed.append("poll_msg_id")
+        if last.get("n") and int(last["n"]) >= int(s.get("episode") or 0) and s.get("last_post_kind") != "video":
+            s["last_post_kind"] = "video"; changed.append("last_post_kind")
+    if changed:
+        save_state(s)
+        print("state.json caught up from series.json (%s): episode %s, last post %s, poll %s"
+              % (",".join(changed), s.get("episode"), s.get("last_post_date"), s.get("poll_msg_id")), flush=True)
+    return s
+
 def load_series(s):
     """The chain: episode number, running storyline, characters, recurring bits, gaps.
     If the file is missing it is rebuilt from story.md and state.json, so the chain never resets."""
@@ -1185,6 +1207,7 @@ def fail_no_publish(stage, reason, s, n=None):
 def main():
     s = load_state()
     ser = load_series(s)
+    sync_state(s, ser)          # the chain lives in series.json; a stale state.json must never win
     owner_commands(s)
     if os.environ.get("RENDER_ONLY") == "yes":     # proof run: render with captions, post nothing
         ep = json.load(open(sorted(glob.glob("backup_*.json"))[0]))

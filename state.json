@@ -1,11 +1,11 @@
 {
  "paused": false,
- "last_post_date": "2026-12-04",
- "episode": 1,
+ "last_post_date": "2026-12-05",
+ "episode": 2,
  "offset": 0,
- "poll_msg_id": null,
+ "poll_msg_id": 67,
  "backup_used": [],
- "last_post_kind": "text",
+ "last_post_kind": "video",
  "voice_approved": true,
  "voice_stamp": "Charon|gemini-3.1-flash-tts-preview"
 }
