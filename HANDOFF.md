@@ -151,3 +151,11 @@ Working path for a cast episode: write the script first, through the real writer
 Also: the image worker was returning 502 on every call at 13:14-13:16; stills fallback covered it, so images are not a blocker, but it is worth a look.
 
 Keys 15-19 are all filled and deployed; the worker chain now runs through `GEMINI_API_KEY_19`. Deploy `GEMINI17_FILE`..`GEMINI19_FILE` the same way as the rest.
+
+## Dec 5 13:26: what tonight's 21:00 actually depends on
+
+The cast proof render succeeded (run 47513812464: seven blocks, six characters, 7 requests, 142s, -14.5 LUFS). It is an artifact, **not** the posted file. The 21:00 post is produced by the 20:20 cron run, which writes its own script and renders its own episode; nothing posts a pre-rendered artifact.
+
+So tonight needs that run's writer to land six scenes again. Safety net: `backup_01.json` is tonight's cast script, marked `chain: 2` and `verified: true`, so if the writer fails the fallback can serve a cast-shaped script instead of the old narrator-heavy one. `backup()` skips a file whose `chain` does not equal the episode number, which is why the marking matters.
+
+If that run fails anyway, the guard refuses and nothing posts. That is the correct outcome, not a bug: no half-cast episode, and no 38-request runaway.
