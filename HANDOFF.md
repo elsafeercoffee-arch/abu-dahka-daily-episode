@@ -168,3 +168,12 @@ Owner saw it at 20s on the episode, and it was the renderer, not the content. Tw
 2. Each caption line is now its own event with `\an2\pos(360,y)`, stacked on a real 74px line height (`CAP_LINE_H`), lowest line at `CAP_BOTTOM = 636`. The box no longer has to guess a block height, and there is a clear margin under the last line.
 
 Proof: rendered a test frame from `captions.build_ass` on a flat background and looked at it — both lines complete, descenders intact, nothing touching the bottom edge. Anyone changing this should re-render that frame and look before shipping.
+
+## Dec 5 13:30: joke clips — caption fix + the shared loudness finish (93745e8)
+
+The daily runner's patch, applied cleanly with `git am`. `jokeclip.py` only:
+
+- `joke_ass` now writes one event per line, each placed with `\an2\pos(360,y)` on a fixed 80px line height with the lowest line at 636, the same layout the episode captions use. Before this, a five-line joke was one event with `\N`, which is what clipped and crowded it.
+- `loudness.finish()` moved out of `main()` and into `render_clip()`, so every clip gets the -14 LUFS chain even when it is rendered on its own, and the old `-af loudnorm=I=-16` is gone. Clips used to land near -16.8; they should now land near -14 with the rest of the channel.
+
+The runner proved it with a real render and checked the frames before sending it.
