@@ -37,6 +37,7 @@ jobs:
       - name: Check ffmpeg can draw the watermark
         run: ffmpeg -hide_banner -filters | grep -q drawtext || (echo "ffmpeg here has no drawtext, the watermark would be missing" && exit 1)
       - name: Run
+        id: run
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -70,9 +71,14 @@ jobs:
           path: /tmp/short_ep*.mp4
           if-no-files-found: ignore
       - name: Tell the owner if this run failed
-        if: failure()
+        if: failure() && steps.run.outcome != 'success'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          OWNER_ID: "6062657045"
         run: |
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage"             -H "content-type: application/json"             -d "{\"chat_id\":\"6062657045\",\"text\":\"⚠️ حلقة النهاردة: الجوب فشل. اللوج: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" || true
+          STAGE="setup"
+          if [ "${{ steps.run.outcome }}" = "failure" ]; then STAGE="run"; fi
+          python3 notify_fail.py episode "$STAGE" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
       - name: Save state
         run: |
           git config user.name "episode-bot"
