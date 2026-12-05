@@ -17,6 +17,7 @@ import urllib.parse
 sys.path.insert(0, "/downloads/series")
 import captions
 import characters
+import stills
 import watermark
 import daily_v12 as d
 import geminivoice
@@ -157,7 +158,9 @@ def render_clip(joke, audio, out, workdir):
     if not os.path.exists(img):
         prompt = characters.prompt(joke[:160], joke)
         if not fetch_image(prompt, img):
-            raise RuntimeError("no image")
+            if not stills.copy_to(joke, img):
+                raise RuntimeError("no image")
+            print("  still fallback used for the joke image", flush=True)
     total = dur(audio)
     clip = os.path.join(workdir, "clip.mp4")
     d.kenburns(img, total, clip, 0)

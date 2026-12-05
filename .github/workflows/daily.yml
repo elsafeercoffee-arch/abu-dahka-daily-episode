@@ -65,6 +65,10 @@ jobs:
           name: short-cut
           path: /tmp/short_ep*.mp4
           if-no-files-found: ignore
+      - name: Tell the owner if this run failed
+        if: failure()
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage"             -H "content-type: application/json"             -d "{\"chat_id\":\"6062657045\",\"text\":\"⚠️ حلقة النهاردة: الجوب فشل. اللوج: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" || true
       - name: Save state
         run: |
           git config user.name "episode-bot"

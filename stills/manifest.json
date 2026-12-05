@@ -1,0 +1,64 @@
+{
+ "stills": [
+  {
+   "file": "still_01.png",
+   "source": "/tmp/dry_render/img_0.png"
+  },
+  {
+   "file": "still_02.png",
+   "source": "/tmp/dry_render/img_1.png"
+  },
+  {
+   "file": "still_03.png",
+   "source": "/tmp/dry_render/img_2.png"
+  },
+  {
+   "file": "still_04.png",
+   "source": "/tmp/baladi_media/img_0.png"
+  },
+  {
+   "file": "still_05.png",
+   "source": "/tmp/baladi_media/img_1.png"
+  },
+  {
+   "file": "still_06.png",
+   "source": "/tmp/baladi_media/img_2.png"
+  },
+  {
+   "file": "still_07.png",
+   "source": "/tmp/egy_media/img_0.png"
+  },
+  {
+   "file": "still_08.png",
+   "source": "/tmp/egy_media/img_1.png"
+  },
+  {
+   "file": "still_09.png",
+   "source": "/tmp/egy_media/img_2.png"
+  },
+  {
+   "file": "still_10.png",
+   "source": "/tmp/ep_salma/img_0.png"
+  },
+  {
+   "file": "still_11.png",
+   "source": "/tmp/ep_salma/img_1.png"
+  },
+  {
+   "file": "still_12.png",
+   "source": "/tmp/ep_salma/img_2.png"
+  },
+  {
+   "file": "still_13.png",
+   "source": "/tmp/full2/img_0.png"
+  },
+  {
+   "file": "still_14.png",
+   "source": "/tmp/full2/img_1.png"
+  },
+  {
+   "file": "still_15.png",
+   "source": "/tmp/full2/img_2.png"
+  }
+ ]
+}

@@ -5,6 +5,7 @@ from OWNER_ID in a private chat are looked at (for /stop /start /status)."""
 import hashlib, json, os, re, sys, time, subprocess, urllib.request, urllib.error, urllib.parse, glob
 import captions
 import characters
+import stills
 import watermark
 import geminivoice
 from datetime import datetime
@@ -318,11 +319,19 @@ def build(images, audio, segs, seg_files, out, workdir):
 def make(ep, n, workdir, gemini_key=""):
     os.makedirs(workdir, exist_ok=True)
     prompts = scene_prompts(ep, gemini_key)
+    pool = stills.pick(ep.get("body") or ep.get("title") or "", len(prompts), str(n))
     images = []
     for i, p in enumerate(prompts):
         ip = os.path.join(workdir, f"img_{i}.png")
         if fetch_image(p, ip):
             images.append(ip)
+            continue
+        # the image route is a nice-to-have: an existing still from the library keeps the video alive
+        if pool:
+            import shutil as _sh
+            _sh.copy(pool[i % len(pool)], ip)
+            images.append(ip)
+            print(f"  still fallback for scene {i}: {os.path.basename(pool[i % len(pool)])}", flush=True)
     if not images:
         raise RuntimeError("no images")
     while len(images) < 3:                     # repeat last image so the slideshow still moves

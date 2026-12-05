@@ -52,6 +52,11 @@ jobs:
           FORCE: ${{ github.event.inputs.force }}
           DRY: ${{ github.event.inputs.dry }}
         run: python joke_daily.py
+      - name: Tell the owner if this run failed
+        if: failure()
+        run: |
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage"             -H "content-type: application/json" \
+            -d "{\"chat_id\":\"6062657045\",\"text\":\"⚠️ نكتة الساعة: الجوب فشل. اللوج: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}\"}" || true
       - name: Save state
         run: |
           git config user.name "episode-bot"
