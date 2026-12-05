@@ -71,6 +71,15 @@ def build(n=1, work="/tmp/jokebackup"):
         jc.render_clip(joke, files[0], clip, os.path.join(w, "c0"))
         ok, why, info = jc.joke_gate(clip, joke, os.path.join(w, "c0", "joke.ass"), model)
         print("GATE", ok, why, flush=True)
+        try:
+            import aired
+            dup, _t, _s, _w = aired.check(joke)
+            if dup:
+                print("NOT STORED: aired before (%s)" % (_w or ""), flush=True)
+                continue
+        except Exception as e:
+            print("NOT STORED: repeat check failed: %s" % str(e)[:80], flush=True)
+            continue
         if not ok:
             continue
         key = hashlib.sha256(jc._norm(joke).encode()).hexdigest()[:12]

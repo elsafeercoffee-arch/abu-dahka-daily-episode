@@ -466,6 +466,13 @@ def joke_gate(clip, joke, ass_path, model, registry_path=JOKE_REGISTRY):
     """(ok, reason, info). Same bar as an episode: approved voice and model, Arabic,
     matches the joke, no dead air, captions present, never a repeat of a published joke."""
     reasons = []
+    try:
+        import aired as _aired
+        _dup, _dtext, _dscore, _dwhere = _aired.check(joke)
+        if _dup:
+            reasons.append("نكتة مكررة: اتقالت قبل كده (%s)" % (_dwhere or ""))
+    except Exception as _e:
+        reasons.append("فحص التكرار وقع: " + str(_e)[:60])
     fok, fwhy = fusha.check(joke, label="النكتة")
     if not fok:
         reasons.append(fwhy)

@@ -146,6 +146,11 @@ def post_backup(st, day, slot, dry=False):
         entry["link"] = "https://t.me/ai_architct/%s" % mid
     st.setdefault("days", {}).setdefault(day, []).append(entry)
     json.dump(st, open(STATE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    try:
+        import aired
+        aired.mark_aired(b["joke"], "pool clip %s %s" % (slot or day, time.strftime("%H:%M")), mid)
+    except Exception as e:
+        print("aired mark failed:", str(e)[:80], flush=True)
     print("POSTED BACKUP", slot or day, entry.get("link", ""), flush=True)
     return True
 
