@@ -392,6 +392,8 @@ def render_clip(joke, audio, out, workdir):
     # silence so the last page can be read without hurrying, and the clip clears the 10s floor
     tail = float(os.environ.get("JOKE_TAIL_SECS", "1.8"))
     tail = max(0.0, min(tail, 24.5 - total))     # never push a clip past the 25 s ceiling
+    if total + tail < 10.6:                      # the format floor is 10 s: a short joke holds longer
+        tail = max(tail, min(24.5 - total, 10.6 - total))
     padded = audio
     if tail > 0:
         padded = os.path.join(workdir, "padded.m4a")
