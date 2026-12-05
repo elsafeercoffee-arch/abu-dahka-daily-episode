@@ -14,9 +14,10 @@ WINDOW = 20          # minutes after a slot that still counts as that slot
 BLOCK_FROM = 20 * 60 + 45   # never post a joke 20:45-21:30 (the episode slot)
 LINE = "© Copyright Sovereign_Master architect 01102144466"
 
-PROMPT = """اكتب نكتة مصرية بلدي واحدة قصيرة، من 20 لـ 40 كلمة، بالفصحى المصرية العامية (لهجة القاهرة)،
-تضحك بصوت عالي، من غير إيحاءات ولا سياسة ولا دين ولا شتيمة ولا كلام عن أشخاص حقيقيين.
-لازم يكون فيها موقف وردّ غير متوقع. اكتب النكتة بس، من غير مقدمة ولا شرح.
+PROMPT = """اكتب نكتة مصرية بلدي واحدة قصيرة، من 20 لـ 40 كلمة (تتقري في 10-25 ثانية)،
+بالعامية المصرية (لهجة القاهرة)، فكرة واحدة بس، من غير إيحاءات ولا سياسة ولا دين ولا شتيمة
+ولا كلام عن أشخاص حقيقيين. آخر جملة لازم تكون القفلة اللي بتضحك، جملة تتحكى لوحدها.
+اكتب النكتة بس، من غير مقدمة ولا شرح.
 رجّع JSON بالشكل: {"joke": "النكتة"}"""
 
 
@@ -49,7 +50,7 @@ def gen_joke():
         except Exception as e:
             print("writer failed:", str(e)[:120], flush=True)
             continue
-        if not j or not (15 <= len(j.split()) <= 60):
+        if not j or not (14 <= len(j.split()) <= 45):
             continue
         if d.msa_hits(j) > 1:
             print("writer returned MSA, retry", flush=True)

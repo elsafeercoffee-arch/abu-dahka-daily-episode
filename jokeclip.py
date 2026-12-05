@@ -217,6 +217,9 @@ def joke_gate(clip, joke, ass_path, model, registry_path=JOKE_REGISTRY):
         reasons.append("الموديل %s مش المعتمد" % (model or "؟"))
     if not os.path.exists(ass_path) or "Dialogue:" not in open(ass_path, encoding="utf-8").read():
         reasons.append("الكابشن مش موجود")
+    dur_s = round(dur(clip), 2)
+    if dur_s < 10.0 or dur_s > 25.0:
+        reasons.append("الطول %.0f ثانية، المطلوب 10-25" % dur_s)
     gap = _max_gap(clip)
     if gap > 2.0:
         reasons.append("سكوت %.1f ثانية" % gap)
@@ -246,7 +249,7 @@ def joke_gate(clip, joke, ass_path, model, registry_path=JOKE_REGISTRY):
         if a and b and len(a & b) / max(1, min(len(a), len(b))) > 0.8:
             reasons.append("النكتة قريبة جدًا من نكتة قديمة")
             break
-    info = {"language": t.get("language"), "match": match, "max_gap": gap,
+    info = {"language": t.get("language"), "match": match, "max_gap": gap, "dur": dur_s,
             "model": model, "sha": h, "text": (t.get("text") or "")[:300]}
     return (not reasons), "؛ ".join(reasons), info
 

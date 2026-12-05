@@ -102,9 +102,40 @@ def fetch_image(prompt, path, tries=3):
 
 
 # ---------- narration ----------
+BITS = ["أنا من غير ما أدفع قرش", "مفيش حاجة اسمها كده", "نسخة تجريبية", "طبعاً",
+        "معلومة مؤكدة", "أنا سمعت حاجة"]
+
+
+def hook_line(ep, target=45):
+    """The funniest lines of the episode, pulled to the very front so the first 15-20
+    seconds hook a scroller before the title card."""
+    body = ep.get("body", "") or ""
+    cands = [x.strip() for x in re.split(r"(?<=[.!؟?])\s+", body)
+             if 4 <= len(x.split()) <= 30 and not x.strip().startswith("(")]
+    if not cands:
+        return ""
+    def score(t):
+        return (3 if "؟" in t else 0) + (2 if "!" in t else 0) + sum(2 for b in BITS if b in t)
+    cands.sort(key=score, reverse=True)
+    pick, words = [], 0
+    for c in cands:
+        w = len(c.split())
+        if words + w > target + 12:
+            continue
+        pick.append(c)
+        words += w
+        if words >= target - 10:
+            break
+    return " ".join(pick)
+
+
 def segments(ep, n):
     """(voice, text) pairs: narrator reads scene headings and narration, family voice reads dialogue."""
-    segs = [(NARRATOR, f"عيلة أبو ضحكة. حلقة رقم {n}. {ep['title']}.")]
+    segs = []
+    hook = hook_line(ep)
+    if hook:
+        segs.append((NARRATOR, hook))          # funniest 15-20 seconds first
+    segs.append((NARRATOR, f"عيلة أبو ضحكة. حلقة رقم {n}. {ep['title']}."))
     for raw in ep["body"].split("\n"):
         line = raw.strip()
         if not line or line.startswith("(") or re.match(r"^مشهد\s*\d", line) or re.match(r"^[-*=_#]{3,}$", line):
@@ -287,12 +318,39 @@ def make(ep, n, workdir, gemini_key=""):
     else:
         audio, seg_files = narration(segs, workdir)
     out = os.path.join(workdir, "episode.mp4")
+    hook_sec = duration(seg_files[0]) if (seg_files and hook_line(ep)) else 0
+    json.dump({"hook_sec": round(hook_sec, 2)}, open(os.path.join(workdir, "hook.json"), "w"))
     return build(images, audio, segs, seg_files, out, workdir)
 
 
 
 BANNED = ["قرآن", "القرآن", "النبي", "الرسول", "الكنيسة", "الجامع", "الله ينتقم", "السيسي", "مبارك", "الإخوان",
           "كلب", "حمار", "شتيمة"]  # colors and names like "أسود"/"عبده" are fine: the safety pass judges meaning
+
+_LINK = [""]
+
+def channel_link():
+    """The channel's shareable link: its @username when public, its invite link when private."""
+    if _LINK[0]:
+        return _LINK[0]
+    try:
+        r = tg("getChat", chat_id=CHANNEL)
+        _LINK[0] = ("https://t.me/" + r["username"]) if r.get("username") else (r.get("invite_link") or "")
+    except Exception as e:
+        print("getChat failed:", str(e)[:120], flush=True)
+    if not _LINK[0]:
+        _LINK[0] = "https://t.me/" + CHANNEL.lstrip("@")
+    return _LINK[0]
+
+
+def share_markup(text=""):
+    """One-tap forward: opens Telegram's share sheet with the channel link already in it."""
+    link = channel_link()
+    share = ("https://t.me/share/url?url=" + urllib.parse.quote(link, safe="")
+             + "&text=" + urllib.parse.quote((text or "").strip()[:200], safe=""))
+    return json.dumps({"inline_keyboard": [[{"text": "📤 ابعت لصاحبك", "url": share}]]},
+                      ensure_ascii=False)
+
 
 def tg(method, **p):
     req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/{method}",
@@ -566,7 +624,8 @@ def tg_video(path, caption):
     """Upload the episode video with supports_streaming. Multipart, stdlib only."""
     boundary = "----abadahka" + str(int(time.time()))
     parts = []
-    for k, v in (("chat_id", CHANNEL), ("caption", caption[:1024]), ("supports_streaming", "true")):
+    for k, v in (("chat_id", CHANNEL), ("caption", caption[:1024]), ("supports_streaming", "true"),
+                 ("reply_markup", share_markup(caption.split("\n")[0]))):
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
     parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="video"; filename="episode.mp4"\r\n'
                  f'Content-Type: video/mp4\r\n\r\n'.encode())
@@ -592,6 +651,57 @@ def media(ep, n, line):
         print("video posted", path)
     except Exception as e:
         print("video send failed:", str(e)[:300])
+
+ENDCARD_TEXT = "الحلقة كاملة على القناة\\N@mros_official"
+
+
+def endcard(workdir, seconds=2.5):
+    """A plain end card with the channel handle, Arabic shaped by libass (drawtext cannot)."""
+    os.makedirs(workdir, exist_ok=True)
+    p = os.path.join(workdir, "endcard.mp4")
+    if os.path.exists(p):
+        return p
+    ass = os.path.join(workdir, "endcard.ass")
+    with open(ass, "w", encoding="utf-8") as f:
+        f.write("[Script Info]\nScriptType: v4.00+\nPlayResX: 720\nPlayResY: 720\n\n"
+                "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
+                "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, "
+                "Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+                "Style: End,Amiri,80,&H00FFFFFF,&H00FFFFFF,&H00141414,&H00000000,1,0,0,0,100,100,0,0,1,4,0,5,40,40,0,1\n\n"
+                "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n"
+                "Dialogue: 0,0:00:00.00,0:00:%05.2f,End,,0,0,0,,%s\n" % (seconds, ENDCARD_TEXT))
+    captions.ensure_font(workdir)
+    fonts = os.path.abspath(os.path.join(workdir, captions.FONT_DIR))
+    sh(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i",
+        "color=c=0x14100E:s=720x720:d=%.2f" % seconds,
+        "-f", "lavfi", "-i", "anullsrc=r=44100:cl=stereo",
+        "-filter_complex", "ass=%s:fontsdir=%s" % (os.path.abspath(ass), fonts),
+        "-t", "%.2f" % seconds, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", p])
+    return p
+
+
+def short_cut(ep_video, workdir, out=None):
+    """20-45s vertical-friendly cut: the hook that opens the episode, then the channel card.
+    Ready for TikTok; nothing is posted to TikTok from here."""
+    meta = os.path.join(workdir, "hook.json")
+    secs = 30.0
+    try:
+        secs = float(json.load(open(meta)).get("hook_sec") or 30.0)
+    except Exception:
+        pass
+    secs = max(20.0, min(45.0, secs + 4.0))
+    card = endcard(workdir)
+    out = out or os.path.join(workdir, "short.mp4")
+    sh(["ffmpeg", "-y", "-v", "error", "-i", ep_video, "-i", card,
+        "-filter_complex", "[0:v]trim=0:%.2f,setpts=PTS-STARTPTS[v0];"
+                           "[0:a]atrim=0:%.2f,asetpts=PTS-STARTPTS[a0];"
+                           "[1:v]scale=720:720,setsar=1[v1];[1:a]asetpts=PTS-STARTPTS[a1];"
+                           "[v0][a0][v1][a1]concat=n=2:v=1:a=1[v][a]" % (secs, secs),
+        "-map", "[v]", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart", out])
+    return out
+
 
 PREP_MIN = -40       # start writing/rendering 40 min before 21:00 Cairo
 LATE_MAX = 135       # last chance to post at all (23:15 Cairo)
@@ -920,6 +1030,13 @@ def main():
     except Exception as e:
         fail_no_publish("send", "النشر فشل: " + str(e)[:200], s, n)
         return
+
+    # TikTok-ready short of the funniest moment, cut from the same file. Nothing posts to TikTok.
+    try:
+        sp = short_cut(path, os.path.dirname(path) or "/tmp", "/tmp/short_ep%d.mp4" % n)
+        print("short ready:", sp, round(duration(sp), 1), "s", flush=True)
+    except Exception as e:
+        print("short cut failed:", str(e)[:200], flush=True)
 
     s["episode"] = n; s["last_post_date"] = today; s["last_post_kind"] = kind
     # persist the chain: number, the ending the next episode starts from, storyline, episodes list

@@ -58,6 +58,13 @@ jobs:
           name: episode-captioned
           path: /tmp/render_only/episode.mp4
           if-no-files-found: error
+      - name: Upload the TikTok-ready short
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: short-cut
+          path: /tmp/short_ep*.mp4
+          if-no-files-found: ignore
       - name: Save state
         run: |
           git config user.name "episode-bot"
