@@ -143,6 +143,12 @@ def main():
     joke = gen_joke() or from_pool()
     if not joke:
         print("no joke available", flush=True)
+        if not dry:      # a missing clip is never silent: one short line, and when the next is
+            try:
+                d.dm("نكتة %s ما نزلتش. مفيش نكتة عدّت الفحص.\nالجاية %s."
+                     % (nf.hhmm(t.tm_hour, t.tm_min), nf.next_slot(nf.cairo_now())))
+            except Exception as e:
+                print("dm failed:", str(e)[:100], flush=True)
         return
     work = "/tmp/jokeday"
     out = os.path.join(work, "out")
