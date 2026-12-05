@@ -12,7 +12,7 @@ TARGET_I = os.environ.get("LOUD_I", "-14")
 TARGET_TP = os.environ.get("LOUD_TP", "-1")
 TARGET_LRA = os.environ.get("LOUD_LRA", "11")
 PRE = os.environ.get("LOUD_PRE", "highpass=f=80,equalizer=f=3500:width_type=q:w=1:g=2.5")
-LIMIT = os.environ.get("LOUD_LIMIT", "0.891")   # -1 dBFS
+LIMIT = os.environ.get("LOUD_LIMIT", "0.85")    # -1.4 dBFS: the sample limiter overshoots a little, so this lands the true peak at about -1.2 dB
 
 
 def _measure(path):

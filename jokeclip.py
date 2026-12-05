@@ -140,18 +140,27 @@ def split_joke(joke):
 
 
 def _wrap(text, width=26):
-    lines, cur = [], []
-    for w in text.split():
-        cur.append(w)
-        if sum(len(x) + 1 for x in cur) >= width:
-            lines.append(" ".join(cur)); cur = []
-    if cur:
-        lines.append(" ".join(cur))
-    return lines
+    """Even rows: the words split across the fewest rows that fit the width, so a row never
+    ends up holding one leftover word (an orphan like «يا دكتور» alone on a line)."""
+    words = text.split()
+    if not words:
+        return []
+    total = len(" ".join(words))
+    n = max(1, -(-total // width))
+    if n == 1:
+        return [" ".join(words)]
+    rows, i = [], 0
+    left = len(words)
+    for r in range(n):
+        take = -(-left // (n - r))
+        rows.append(" ".join(words[i:i + take]))
+        i += take
+        left -= take
+    return [r for r in rows if r]
 
 
 JOKE_FONT = 44          # big enough to read on a phone, small enough for the lower third
-JOKE_LINE_H = 58        # real line height: the 44px face never touches the line above it
+JOKE_LINE_H = 62        # real line height: the boxes of two rows never touch
 JOKE_BOTTOM = 664       # baseline of the last line: a real margin from the bottom edge
 JOKE_TOP = 480          # nothing above this: the whole block lives in the lower third
 JOKE_MAX_ROWS = 3       # rows on screen at once, so the block never climbs into the faces
@@ -161,8 +170,60 @@ JOKE_WRAP = 34
 def _pages(rows, per=JOKE_MAX_ROWS):
     return [rows[i:i + per] for i in range(0, len(rows), per)] or [[]]
 
+def _sentence_pages(sentences, per=JOKE_MAX_ROWS):
+    """Pages built out of whole sentences: a page never ends in the middle of one, and a
+    sentence's rows always stay together unless that one sentence is longer than a page."""
+    pages, cur = [], []
+    for sent in sentences:
+        rows = _wrap(sent, JOKE_WRAP)
+        if not rows:
+            continue
+        if len(rows) > per:                     # one very long sentence owns whole pages
+            if cur:
+                pages.append(cur); cur = []
+            for i in range(0, len(rows), per):
+                chunk = rows[i:i + per]
+                if i + per < len(rows):
+                    pages.append(chunk)
+                else:
+                    cur = chunk
+            continue
+        if cur and len(cur) + len(rows) > per:
+            pages.append(cur); cur = []
+        cur.extend(rows)
+        if len(cur) >= per:
+            pages.append(cur); cur = []
+    if cur:
+        pages.append(cur)
+    return pages
 
-def joke_ass(joke, total, out_path, font=captions.FONT_NAME):
+
+def _windows(chars, total, tail=0.0):
+    """When each page is on screen. The setup pages are spread over the spoken part only, so a
+    caption lands with the words it carries; the punchline page then runs to the end of the
+    clip, which includes the silence tail, so it holds for at least HOLD seconds after the
+    last word instead of flashing up in the final half second."""
+    n = len(chars)
+    first, min_page, hold = 0.15, 0.9, 1.8
+    if n == 1:
+        return [(first, total - 0.05)]
+    speech_end = max(first + min_page, total - float(tail or 0.0) - 0.05)
+    span = max(0.0, speech_end - first)
+    tot = float(sum(chars) or 1)
+    wins, t = [], first
+    for c in chars:
+        d = max(min_page, span * c / tot)
+        wins.append((t, t + d))
+        t = wins[-1][1]
+    a = wins[-1][0]
+    b = total - 0.05
+    if b - a < hold:
+        a = max(wins[-2][1] if n > 1 else first, b - hold)
+    wins[-1] = (a, b)
+    return wins
+
+
+def joke_ass(joke, total, out_path, font=captions.FONT_NAME, tail=0.0):
     """The joke in pages inside the lower third: the setup first, then the punchline alone in the
     accent colour at the bottom. Every line is its own event on a real line height, the block never
     climbs above JOKE_TOP, and the last line keeps a margin from the bottom edge."""
@@ -170,25 +231,21 @@ def joke_ass(joke, total, out_path, font=captions.FONT_NAME):
         h = int(sec // 3600); m = int((sec % 3600) // 60); sec = sec % 60
         return "%d:%02d:%05.2f" % (h, m, sec)
     setup, punch = split_joke(joke)
-    setup_rows = _wrap(" ".join(setup), JOKE_WRAP) if setup else []
     punch_rows = _wrap(punch, JOKE_WRAP)
-    pages = _pages(setup_rows) + [_pages(punch_rows)[0]]
-    pages = [p for p in pages if p]
-    is_punch = [False] * (len(pages) - 1) + [True]
+    setup_pages = _sentence_pages(setup) if setup else []
+    punch_pages = [punch_rows[i:i + JOKE_MAX_ROWS]
+                   for i in range(0, len(punch_rows), JOKE_MAX_ROWS)] or [[]]
+    pages = [p for p in (setup_pages + punch_pages) if p]
+    is_punch = [False] * (len(pages) - len(punch_pages)) + [True] * len(punch_pages)
     chars = [len(" ".join(p)) for p in pages]
-    tot = float(sum(chars) or 1)
+    wins = _windows(chars, float(total), tail=float(tail or 0.0))
     head = captions.HEADER.replace("Style: Cap,{font},46", "Style: Cap,{font},%d" % JOKE_FONT)
     head = head.format(font=font) if "{font}" in head else head
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(head)
         f.write("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
-        acc = 0.0
         for k, page in enumerate(pages):
-            a = 0.15 if k == 0 else min(total - 0.2, acc / tot * total + 0.10)
-            acc += chars[k]
-            b = total - 0.10 if k == len(pages) - 1 else min(total - 0.2, acc / tot * total + 0.10)
-            if b <= a:
-                b = min(total - 0.05, a + 0.6)
+            a, b = wins[k]
             n = len(page)
             for j, row in enumerate(page):
                 y = JOKE_BOTTOM - (n - 1 - j) * JOKE_LINE_H
@@ -211,16 +268,26 @@ def render_clip(joke, audio, out, workdir):
                 raise RuntimeError("no image")
             print("  still fallback used for the joke image", flush=True)
     total = dur(audio)
+    # the punchline has to stay on screen after the last word: the speech gets a short tail of
+    # silence so the last page can be read without hurrying, and the clip clears the 10s floor
+    tail = float(os.environ.get("JOKE_TAIL_SECS", "1.8"))
+    padded = audio
+    if tail > 0:
+        padded = os.path.join(workdir, "padded.m4a")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", audio, "-af",
+                        "apad=pad_dur=%.2f" % tail, "-t", "%.2f" % (total + tail), padded],
+                       check=True)
+        total = total + tail
     clip = os.path.join(workdir, "clip.mp4")
     d.kenburns(img, total, clip, 0)
     captions.ensure_font(workdir)
     segs = [("الراوي", joke)]
     ass = os.path.abspath(os.path.join(workdir, "joke.ass"))
-    joke_ass(joke, total, ass)
+    joke_ass(joke, total, ass, tail=tail)
     fonts = os.path.abspath(captions.FONT_DIR)
     wmfrag = watermark.chain(workdir)
     wm = ("," + wmfrag) if wmfrag else ""
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", clip, "-i", audio,
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", clip, "-i", padded,
                     "-filter_complex", f"[0:v]ass={ass}:fontsdir={fonts}{wm}[v]",
                     "-map", "[v]", "-map", "1:a", "-t", f"{total:.2f}",
                     "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
@@ -262,7 +329,10 @@ def _max_gap(path):
     import re
     st = [float(x) for x in re.findall(r"silence_start: (-?[0-9.]+)", out)]
     en = [float(x) for x in re.findall(r"silence_end: ([0-9.]+)", out)]
-    gaps = [e - t for t, e in zip(st, en)]
+    end_of_file = dur(path)
+    # silence that runs to the end of the file is the deliberate tail that lets the punchline
+    # stay up after the last word, not dead air in the middle of the joke
+    gaps = [e - t for t, e in zip(st, en) if e < end_of_file - 0.35]
     return round(max(gaps), 2) if gaps else 0.0
 
 
