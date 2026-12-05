@@ -4,13 +4,12 @@ import os
 
 import captions, cast, daily, geminivoice, stills, watermark
 
+# three characters, not six: enough to hear the casting and it keeps the day's TTS
+# allowance free for the episode and the five clips. The other three join later.
 SAMPLE = [
     ("hag_sayed", "أنا من غير ما أدفع قرش عارف الحل."),
     ("om_kareem", "مفيش حاجة اسمها كده في بيتي."),
     ("kareem", "ده مش فشل، ده نسخة تجريبية."),
-    ("nonna", "طبعاً. وأنا اللي هصلّح الدنيا لوحدي؟"),
-    ("hanafy", "معلومة مؤكدة مية في المية... تقريباً."),
-    ("abla_sawsan", "أنا سمعت حاجة. وأنا مش هسكت."),
 ]
 WORK = "/tmp/voices"
 FADE = 0.2
