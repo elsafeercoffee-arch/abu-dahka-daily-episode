@@ -110,6 +110,37 @@ def from_pool():
     return ""
 
 
+def _punch_of(joke):
+    import re as _re
+    parts = [x.strip() for x in _re.split(r"(?<=[.!؟?])\s+", joke) if x.strip()]
+    return (parts[-1] if parts else joke)[:120]
+
+
+def post_backup(st, day, slot, dry=False):
+    """The owner's rule: a slot never ends empty. A clip that already passed the gate is posted
+    as it is, at the slot's own minute, with no TTS request and no render. (posted?)"""
+    import joke_backup as jb
+    b = jb.take(consume=not dry)
+    if not b:
+        return False
+    cap = "«%s» — نكتة جديدة كل يوم على @ai_architct\n%s" % (_punch_of(b["joke"]), LINE)
+    if dry:
+        print("DRY: would post the backup clip", b["clip"], "|", cap[:80], flush=True)
+        return True
+    sent = d.tg_video(b["clip"], cap)
+    mid = (sent or {}).get("message_id")
+    st["last_slot"] = slot or day
+    entry = {"at": time.strftime("%H:%M"), "joke": b["joke"], "model": b["model"],
+             "backup": True, "match": b.get("match"), "max_gap": b.get("max_gap")}
+    if mid:
+        entry["message_id"] = mid
+        entry["link"] = "https://t.me/ai_architct/%s" % mid
+    st.setdefault("days", {}).setdefault(day, []).append(entry)
+    json.dump(st, open(STATE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    print("POSTED BACKUP", slot or day, entry.get("link", ""), flush=True)
+    return True
+
+
 def main():
     dry = str(os.environ.get("DRY", "")).strip().lower() in ("1", "yes", "true")
     force = str(os.environ.get("FORCE", "")).strip().lower() in ("1", "yes", "true")
@@ -143,6 +174,8 @@ def main():
     joke = gen_joke() or from_pool()
     if not joke:
         print("no joke available", flush=True)
+        if post_backup(st, day, slot, dry):
+            return
         if not dry:      # a missing clip is never silent: one short line, and when the next is
             try:
                 d.dm("نكتة %s ما نزلتش. مفيش نكتة عدّت الفحص.\nالجاية %s."
@@ -172,6 +205,8 @@ def main():
     if not ok:
         with open("joke_holds.log", "a", encoding="utf-8") as f:
             f.write("%s\t%s\t%s\n" % (time.strftime("%Y-%m-%d %H:%M"), why, joke[:80]))
+        if post_backup(st, day, slot, dry):     # the slot still goes out, from the verified pool
+            return
         if not dry:
             try:
                 d.dm("نكتة %s ما نزلتش. ما عدّتش الفحص: %s\nالجاية %s."

@@ -1,0 +1,96 @@
+"""Pre-built, pre-verified joke clips, one per slot when the fresh joke fails.
+
+The owner's rule: a slot never ends empty. So every clip here was rendered and passed the
+same gate a live clip passes before it was stored, and posting one costs no TTS request and
+no render time: the slot takes the file and posts it at the scheduled minute.
+
+    python3 joke_backup.py build 3     # render and verify up to 3 clips (spends one request each)
+    python3 joke_backup.py list        # what is ready
+"""
+import glob, hashlib, json, os, shutil, sys, time
+
+import jokeclip as jc
+
+BACKUP_DIR = "joke_backup"
+
+
+def _entries():
+    out = []
+    for meta in sorted(glob.glob(os.path.join(BACKUP_DIR, "*.json"))):
+        try:
+            m = json.load(open(meta, encoding="utf-8"))
+        except Exception:
+            continue
+        clip = meta[:-5] + ".mp4"
+        if os.path.exists(clip):
+            out.append({"clip": clip, "meta": meta, "joke": m.get("joke", ""),
+                        "model": m.get("model", ""), "at": m.get("at", ""),
+                        "match": m.get("match"), "max_gap": m.get("max_gap")})
+    return out
+
+
+def count():
+    return len(_entries())
+
+
+def take(consume=True):
+    """The next ready clip, marked used by removing it from the pool. (entry or None)"""
+    for e in _entries():
+        if not e["joke"]:
+            continue
+        if not consume:
+            return e
+        try:
+            os.remove(e["clip"])
+        except Exception:
+            pass
+        try:
+            os.remove(e["meta"])
+        except Exception:
+            pass
+        return e
+    return None
+
+
+def build(n=1, work="/tmp/jokebackup"):
+    """Render up to n backup clips. One TTS request per clip, and only a clip that passes the
+    gate is kept. Never called during a slot: this runs when the allowance is free."""
+    import joke_daily as jd
+    os.makedirs(BACKUP_DIR, exist_ok=True)
+    made = []
+    for i in range(n):
+        joke = jd.gen_joke() or jd.from_pool()
+        if not joke:
+            print("no joke from the writer, stopping", flush=True)
+            break
+        w = os.path.join(work, "c%d" % i)
+        os.makedirs(os.path.join(w, "c0"), exist_ok=True)
+        files, _ = jc.speak_jokes([joke], w)
+        model = open(os.path.join(w, "tts_model.txt")).read().strip()
+        clip = os.path.join(w, "joke.mp4")
+        jc.render_clip(joke, files[0], clip, os.path.join(w, "c0"))
+        ok, why, info = jc.joke_gate(clip, joke, os.path.join(w, "c0", "joke.ass"), model)
+        print("GATE", ok, why, flush=True)
+        if not ok:
+            continue
+        key = hashlib.sha256(jc._norm(joke).encode()).hexdigest()[:12]
+        dst = os.path.join(BACKUP_DIR, key + ".mp4")
+        shutil.copy(clip, dst)
+        json.dump({"joke": joke, "model": model, "at": time.strftime("%Y-%m-%d %H:%M"),
+                   "match": info.get("match"), "max_gap": info.get("max_gap")},
+                  open(os.path.join(BACKUP_DIR, key + ".json"), "w", encoding="utf-8"),
+                  ensure_ascii=False, indent=1)
+        jc.register_joke(joke, info)          # a reserved joke is not generated twice
+        made.append(dst)
+        print("STORED", dst, flush=True)
+    return made
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "list"
+    if cmd == "build":
+        print(build(int(sys.argv[2]) if len(sys.argv) > 2 else 1))
+    else:
+        for e in _entries():
+            print(e["clip"], "|", e["at"], "|", e["joke"][:70])
+        print("count", count())
