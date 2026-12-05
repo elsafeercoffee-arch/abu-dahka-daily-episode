@@ -7,7 +7,8 @@ import captions, daily, geminivoice, stills, watermark
 CAPTION = ("شارك أصدقائك في الضحكة\n"
            "القناة: https://t.me/ai_architct\n"
            "البوت: @vMrAiBot")
-CARD_SECS = 1.6          # hold the last line, nothing else on screen
+CARD_SECS = 1.6
+FADE_B = 0.22            # crossfade on each line boundary; beats are padded so the timeline never drifts          # hold the last line, nothing else on screen
 
 LINES = [
     "كل يوم ٩ بالليل: حلقة كارتون جديدة عن عيلة أبو ضحكة",
@@ -40,21 +41,44 @@ def ass_file(lines, seg_files, total, path, workdir):
            "\\t(0,150,\\fscx108\\fscy108\\frz1.2)\\t(150,300,\\fscx100\\fscy100\\frz0)}")
     for i, (line, (a, b)) in enumerate(zip(lines, times)):
         style = "H" if i >= len(lines) - 2 else "P"
+        end = total if i == len(lines) - 1 else b
         rows.append("Dialogue: 0,%s,%s,%s,,0,0,0,,%s%s\n"
-                    % (_ts(a), _ts(min(total, b + 0.25)), style, pop, line))
+                    % (_ts(a), _ts(min(total, end)), style, pop, line))
     open(path, "w", encoding="utf-8").write(head + "".join(rows))
     return path
+
+
+def speak_lines(work):
+    """One TTS request per line, so every on-screen line has its own audio and its own
+    exact start and end. The chunked episode path splits by silence and drifts against
+    short lines, which is what made the text and the voice disagree."""
+    files, models = [], set()
+    for i, line in enumerate(LINES):
+        w = os.path.join(work, "l%02d" % i)
+        os.makedirs(w, exist_ok=True)
+        path = geminivoice._speak_worker({"text": line, "voice": daily.NARRATOR}, w)
+        try:
+            models.add(open(os.path.join(w, "tts_model.txt")).read().strip())
+        except Exception:
+            pass
+        files.append(path)
+    if len(models) > 1:
+        raise RuntimeError("mixed tts models across lines: %s" % sorted(models))
+    audio = geminivoice._concat_with_gaps(files, work, "narration.mp3")
+    with open(os.path.join(work, "tts_model.txt"), "w") as f:
+        f.write(models.pop() if models else "")
+    return audio, files
 
 
 def main():
     work = "/tmp/promo"
     os.makedirs(work, exist_ok=True)
     segs = [(daily.NARRATOR, l) for l in LINES]
-    cached = [os.path.join(work, "seg_%02d.mp3" % i) for i in range(len(LINES))]
+    cached = [os.path.join(work, "l%02d" % i, "tts_raw.mp3") for i in range(len(LINES))]
     if os.environ.get("REUSE") == "1" and all(os.path.exists(c) for c in cached) and os.path.exists(os.path.join(work, "narration.mp3")):
         audio, seg_files = os.path.join(work, "narration.mp3"), cached
     else:
-        audio, seg_files = geminivoice.narration_gemini(segs, work, daily.clean, daily.NARRATOR)
+        audio, seg_files = speak_lines(work)
     audio = daily.pace_audio(audio, work)
     held = os.path.join(work, "narration_held.mp3")
     daily.sh(["ffmpeg", "-y", "-v", "error", "-i", audio, "-af", ("apad=pad_dur=%.1f" % (CARD_SECS + 0.4)),
@@ -67,14 +91,21 @@ def main():
     clips = []
     for i, (line, f) in enumerate(zip(LINES, seg_files)):
         p = os.path.join(work, "beat_%02d.mp4" % i)
-        daily.motion_clip(pool[i % len(pool)], daily.duration(f), p, "punch", i)
+        daily.motion_clip(pool[i % len(pool)], daily.duration(f) + FADE_B, p, "punch", i)
         clips.append(p)
-    lst = os.path.join(work, "beats.txt")
-    with open(lst, "w") as f:
-        for c in clips:
-            f.write("file '%s'\n" % c)
+    durs = [daily.duration(c) for c in clips]
+    args = ["ffmpeg", "-y", "-v", "error"]
+    for c in clips:
+        args += ["-i", c]
+    fc, prev, off = "", "[0:v]", 0.0
+    for i in range(1, len(clips)):
+        off += durs[i - 1] - FADE_B
+        lab = "[x%d]" % i
+        fc += "%s[%d:v]xfade=transition=fade:duration=%.2f:offset=%.3f%s;" % (prev, i, FADE_B, off, lab)
+        prev = lab
     joined = os.path.join(work, "beats.mp4")
-    daily.sh(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-safe", "0", "-i", lst, "-c", "copy", joined])
+    daily.sh(args + ["-filter_complex", fc.rstrip(";"), "-map", prev, "-c:v", "libx264",
+                     "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", joined])
 
     ass = ass_file(LINES, seg_files, total, os.path.join(work, "promo.ass"), work)
     fonts = os.path.abspath(os.path.join(work, captions.FONT_DIR))
