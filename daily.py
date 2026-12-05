@@ -586,6 +586,18 @@ PROMPT = """أنت كاتب كوميديا مصري بلدي، بتكتب سيت
 رقم الحلقة: {n}
 رجّع JSON بالمفاتيح: title (عنوان مضحك قصير), body (نص الحلقة), summary (سطرين عن اللي حصل), ending (آخر جملة في الحلقة، اللي الحلقة الجاية هتبدأ منها), poll_question, poll_options (3 اختيارات قصيرة لتكملة الحكاية)."""
 
+CAST_PROMPT = """
+
+شكل الحلقة لما بتتقرا بأصوات العيلة (نسخة الأصوات الستة) — التزم بيه حرفياً:
+- الحلقة كلها حوار بس. ممنوع سطر راوي واحد، وممنوع أي سطر مش منسوب لشخصية.
+- ستة مشاهد بالظبط، كل مشهد لشخصية واحدة: الحاج سيد، أم كريم، كريم، نونة، حنفي، أبلة سوسن. كل شخصية مشهد واحد، والستة كلهم موجودين.
+- جوه المشهد الواحد، كل السطور لنفس الشخصية ورا بعض، من غير ما حد تاني يتكلم في النص. المشهد يفتح ويقفل على نفس الشخصية.
+- كل مشهد 2-3 سطور، والحلقة كلها من 12 لـ 15 سطر، ومن 380 لـ 420 كلمة.
+- الترتيب بيمشي كقصة متصلة: كل مشهد بيكمّل اللي قبله، وآخر مشهد يقفل بالقفلة الكبيرة.
+- ممنوع أي تبديل بين شخصيتين جوه مشهد واحد. التبديل بيحصل مرة واحدة بس بين مشهد ومشهد.
+"""
+
+
 def parse_json(t):
     """Models sometimes wrap JSON in prose; take the outermost object."""
     t = (t or "").strip()
@@ -681,7 +693,8 @@ def write_episode(s, ser, n):
     cb = continuity_block(ser)
     for _ in range(3):
         try:
-            ep = parse_json(gemini(PROMPT.format(memory=memory[-6000:], votes=votes, n=n, **cb)))
+            _p = PROMPT + (CAST_PROMPT if os.environ.get("VOICES") == "on" else "")
+            ep = parse_json(gemini(_p.format(memory=memory[-6000:], votes=votes, n=n, **cb)))
             ep, left = egyptianize(ep)
             if not check(ep) and LAST_FUSHA[0]:
                 print("fusha gate rejected, rewriting:", LAST_FUSHA[0][:160], flush=True)
