@@ -150,6 +150,7 @@ YCbCr Matrix: TV.601
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,{font},46,&H00FFFFFF,&H00FFFFFF,&H00141414,&H8C000000,0,0,0,0,100,100,0,0,1,6,2,2,34,34,88,1
+Style: Box,{font},46,&H60000000,&H60000000,&H60000000,&H60000000,0,0,0,0,100,100,0,0,1,0,0,7,34,34,88,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -181,9 +182,34 @@ def build_ass(segs, seg_files, paced_total, out_path, font=FONT_NAME):
                 b = min(b + TAIL, max(a + 0.4, nxt - 0.05))
             events.append((a, b, wrap2(p)))
             cur = b
+    # the owner's rule: every video carries the caption box, and the box fits its text with
+    # even padding on all four sides. Each block's plate is measured from a render of its rows.
+    all_rows = []
+    all_base = []
+    for a, b, text in events:
+        rs = text.split(r"\N")
+        for k, row in enumerate(rs):
+            all_rows.append(row)
+            all_base.append(CAP_BOTTOM - (len(rs) - 1 - k) * CAP_LINE_H)
+    plates = {}
+    try:
+        inks = row_inks(all_rows, os.path.dirname(os.path.abspath(out_path)) or ".", all_base, font)
+        k = 0
+        for i, (a, b, text) in enumerate(events):
+            n = len(text.split(r"\N"))
+            mine = [x for x in inks[k:k + n] if x]
+            k += n
+            if mine:
+                plates[i] = _fit((min(x[0] for x in mine), min(x[1] for x in mine),
+                                  max(x[2] for x in mine), max(x[3] for x in mine)))
+    except Exception as e:
+        print("caption plate measure skipped:", str(e)[:160], flush=True)
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(HEADER.format(font=font))
-        for a, b, text in events:
+        for ei, (a, b, text) in enumerate(events):
+            if ei in plates:
+                f.write("Dialogue: 0,%s,%s,Box,,0,0,0,,%s\n"
+                        % (_t(a), _t(b), _plate_path(plates[ei])))
             # A two-line caption used to be one event: libass sized the opaque box from the
             # text block and cut the bottom of the second line. Each line now gets its own
             # single-line box, stacked with a real gap, so nothing can be clipped.
@@ -194,6 +220,100 @@ def build_ass(segs, seg_files, paced_total, out_path, font=FONT_NAME):
                 f.write("Dialogue: 0,%s,%s,Cap,,0,0,0,,{\\an2\\pos(%d,%d)}%s%s\n"
                         % (_t(a), _t(b), CAP_CENTER, y, MOTION, row))
     return out_path, len(events)
+
+
+
+PLATE_PAD_X = 26        # even padding around the text, on every side
+PLATE_PAD_Y = 18
+
+
+def _plate_path(rect):
+    """A translucent rounded plate on an explicit rectangle, in ASS vector coordinates."""
+    x0, y0, x1, y1 = [int(v) for v in rect]
+    r = 18
+    c = 0.5523 * r
+    d = ("m %d %d l %d %d b %d %d %d %d %d %d l %d %d b %d %d %d %d %d %d "
+         "l %d %d b %d %d %d %d %d %d l %d %d b %d %d %d %d %d %d"
+         % (x0 + r, y0, x1 - r, y0,
+            x1 - r + c, y0, x1, y0 + r - c, x1, y0 + r,
+            x1, y1 - r,
+            x1, y1 - r + c, x1 - r + c, y1, x1 - r, y1,
+            x0 + r, y1,
+            x0 + r - c, y1, x0, y1 - r + c, x0, y1 - r,
+            x0, y0 + r,
+            x0, y0 + r - c, x0 + r - c, y0, x0 + r, y0))
+    return "{\\an7\\pos(0,0)\\p1}" + d + "{\\p0}"
+
+
+def _gray_pgm(path, out_pgm):
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", path, "-pix_fmt", "gray", out_pgm],
+                   check=True)
+    data = open(out_pgm, "rb").read()
+    i = 0
+    fields = []
+    while len(fields) < 4:
+        if data[i:i + 1] == b"#":
+            while data[i:i + 1] not in (b"\n", b""):
+                i += 1
+            continue
+        while data[i:i + 1].isspace():
+            i += 1
+        tok = b""
+        while not data[i:i + 1].isspace():
+            tok += data[i:i + 1]
+            i += 1
+        fields.append(tok)
+    return int(fields[1]), int(fields[2]), data[i + 1:]
+
+
+def row_inks(rows, workdir, baselines=None, font=FONT_NAME):
+    """x/y ink of each row, measured from one libass render: rows are stacked on a tall black
+    canvas, so the whole page's geometry costs a single ffmpeg call."""
+    if not rows:
+        return []
+    n = len(rows)
+    band = CAP_LINE_H
+    head = (HEADER.format(font=font)
+            .replace("PlayResY: 720", "PlayResY: %d" % (band * n))
+            .replace("Style: Cap,", "Style: Ink,"))
+    head = "\n".join(l for l in head.splitlines() if not l.startswith("Style: Box")) + "\n"
+    pa = os.path.join(workdir, "ink.ass")
+    png = os.path.join(workdir, "ink.png")
+    pgm = os.path.join(workdir, "ink.pgm")
+    with open(pa, "w", encoding="utf-8") as f:
+        f.write(head)
+        for i, row in enumerate(rows):
+            f.write("Dialogue: 0,0:00:00.00,0:00:01.00,Ink,,0,0,0,,{\\an2\\pos(%d,%d)}%s\n"
+                    % (CAP_CENTER, band * i + 56, row))
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi",
+                    "-i", "color=c=black:s=720x%d:d=1" % (band * n),
+                    "-vf", "ass=%s:fontsdir=%s" % (pa, os.path.abspath(os.path.join(workdir, FONT_DIR))),
+                    "-frames:v", "1", png], check=True)
+    w, h, px = _gray_pgm(png, pgm)
+    out = []
+    for i in range(n):
+        y0, y1 = band * i, band * (i + 1)
+        xs, ys = [], []
+        for y in range(y0, min(y1, h)):
+            base = y * w
+            for x in range(w):
+                if px[base + x] >= 80:
+                    xs.append(x)
+                    ys.append(y)
+        if not xs:
+            out.append(None)
+            continue
+        dy = 0
+        if baselines and i < len(baselines):
+            dy = int(baselines[i]) - (band * i + 56)     # canvas space back to the video's 720 space
+        out.append((min(xs), min(ys) + dy, max(xs), max(ys) + dy))
+    return out
+
+
+def _fit(ink):
+    x0, y0, x1, y1 = ink
+    return (max(4, x0 - PLATE_PAD_X), max(4, y0 - PLATE_PAD_Y),
+            min(716, x1 + PLATE_PAD_X), min(716, y1 + PLATE_PAD_Y))
 
 
 def ensure_font(workdir):

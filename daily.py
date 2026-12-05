@@ -1021,7 +1021,7 @@ def duplicate_check(ep, n, transcript, ser):
             return False, "نفس سؤال التصويت بتاع حلقة %s" % e.get("n")
     return True, "أقصى تشابه %.2f مع حلقة %s، %.2f مع الذاكرة" % (worst[0], worst[1], story_ov)
 
-def captions_ok(workdir, segs):
+def captions_ok(workdir, segs, video=None):
     """Captions must exist and cover every spoken line. Missing or empty captions hold the video."""
     p = os.path.join(workdir, "captions.ass")
     if not os.path.exists(p):
@@ -1032,6 +1032,18 @@ def captions_ok(workdir, segs):
         return False, "captions unreadable: " + str(e)[:60]
     if len(ev) < len(segs):
         return False, "captions cover %d of %d lines" % (len(ev), len(segs))
+    # the owner's rule: every video carries the caption box, and the box has to fit its text
+    # with even padding on all four sides, no row past the edge. This is measured on the
+    # rendered file itself, not read off the style, so a boxless episode cannot post.
+    if video and os.path.exists(video):
+        try:
+            import jokeclip
+            bok, bnote = jokeclip.box_present(video, p, sample=6)
+        except Exception as e:
+            return False, "caption box check failed: " + str(e)[:80]
+        if not bok:
+            return False, "captions have no box: " + bnote
+        print("caption box:", bnote, flush=True)
     return True, "%d caption events" % len(ev)
 
 def voice_gate(video, workdir, ep, n, s):
@@ -1050,7 +1062,7 @@ def voice_gate(video, workdir, ep, n, s):
         pass
     if not v["ok"]:
         return False, "فيديو النهاردة محتجز: " + v["reason"]
-    cok, cnote = captions_ok(workdir, segments(ep, n))
+    cok, cnote = captions_ok(workdir, segments(ep, n), video)
     if not cok:
         return False, "فيديو النهاردة محتجز: " + cnote
     try:

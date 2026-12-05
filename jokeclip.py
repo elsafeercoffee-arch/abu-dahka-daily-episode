@@ -7,6 +7,7 @@ request instead of six.
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -304,14 +305,20 @@ BOX_PAD_X = 30
 BOX_PAD_Y = 22
 
 
-def _box_shape(page, n):
-    """A translucent rounded plate sized to this page's rows, in the lower third."""
+def _box_rect(page, n):
+    """The plate rectangle for a page, from a character-width estimate."""
     widest = max(len(r) for r in page) if page else 1
     w = int(min(690, max(300, widest * BOX_CHAR_W + 2 * BOX_PAD_X)))
     h = (n - 1) * JOKE_LINE_H + JOKE_FONT + 2 * BOX_PAD_Y
     x0, x1 = 360 - w // 2, 360 + w // 2
     y1 = JOKE_BOTTOM + 26
     y0 = y1 - h
+    return x0, y0, x1, y1
+
+
+def _box_path(rect):
+    """A translucent rounded plate on the given rectangle, drawn in ASS vector coordinates."""
+    x0, y0, x1, y1 = [int(v) for v in rect]
     r = 18
     c = 0.5523 * r
     d = ("m %d %d l %d %d b %d %d %d %d %d %d l %d %d b %d %d %d %d %d %d "
@@ -327,7 +334,78 @@ def _box_shape(page, n):
     return "{\\an7\\pos(0,0)\\p1}" + d + "{\\p0}"
 
 
-def joke_ass(joke, total, out_path, font=captions.FONT_NAME, tail=0.0):
+def _box_shape(page, n):
+    """A translucent rounded plate sized to this page's rows, in the lower third."""
+    return _box_path(_box_rect(page, n))
+
+
+def _rows_rect(rows, style, font, workdir, tag, baselines=None):
+    """The exact ink rectangle of one page's rows, measured from a render over black.
+    Rows are stacked on a 720 frame and the measured ink is shifted back to the first row's
+    real baseline, so the result is in the video's own coordinates. The plate is built from
+    this, so it hugs the text with even padding."""
+    pa = os.path.join(workdir, "m%s.ass" % tag)
+    png = os.path.join(workdir, "m%s.png" % tag)
+    band = JOKE_LINE_H
+    with open(pa, "w", encoding="utf-8") as f:
+        f.write(_header(font))
+        f.write("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+        for i, row in enumerate(rows):
+            f.write("Dialogue: 1,0:00:00.00,0:00:01.00,%s,,0,0,0,,{\\an2\\pos(360,%d)}%s\n"
+                    % (style, 56 + band * i, row))
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi",
+                    "-i", "color=c=black:s=720x720:d=1",
+                    "-vf", "ass=%s:fontsdir=%s" % (pa, os.path.abspath(captions.FONT_DIR)),
+                    "-frames:v", "1", png], check=True)
+    w, h, px = _crop_luma(png, 0, 0, 0, 720, 720)
+    xs, ys = [], []
+    for j in range(h):
+        row = px[j * w:(j + 1) * w]
+        for i, v in enumerate(row):
+            if v >= 80:
+                xs.append(i)
+                ys.append(j)
+    if not xs:
+        return None
+    ink = [min(xs), min(ys), max(xs), max(ys)]
+    if baselines:
+        ink[1] += int(baselines[0]) - 56
+        ink[3] += int(baselines[0]) - 56
+    return tuple(ink)
+
+
+def _fit_rect(ink, pad_x=BOX_PAD_X, pad_y=BOX_PAD_Y):
+    """The plate for a measured text rectangle: even padding on all four sides, kept in frame."""
+    x0, y0, x1, y1 = ink
+    x0 = max(4, x0 - pad_x); x1 = min(716, x1 + pad_x)
+    y0 = max(4, y0 - pad_y); y1 = min(716, y1 + pad_y)
+    if x1 - x0 < 120:                      # a very short row still gets a readable plate
+        cx = (x0 + x1) // 2
+        x0, x1 = max(4, cx - 60), min(716, cx + 60)
+    return (x0, y0, x1, y1)
+
+
+def _header(font):
+    head = captions.HEADER.replace("Style: Cap,{font},46", "Style: Cap,{font},%d" % JOKE_FONT)
+    head = head.format(font=font) if "{font}" in head else head
+    # three styles, and the setup pages keep the plain Cap look: the box is the translucent
+    # plate behind each page, the punchline gets one colour through its own Punch style.
+    kept = []
+    for ln in head.splitlines():
+        kept.append(ln)
+        if ln.startswith("Style: Cap,"):
+            punch = (ln.replace("Style: Cap,", "Style: Punch,", 1)
+                       .replace("&H00FFFFFF", "&H0033DDFF", 1))
+            box = ln.replace("Style: Cap,", "Style: Box,", 1)
+            box = box.replace("&H00FFFFFF,&H00FFFFFF,&H00141414,&H8C000000",
+                              "&H60000000,&H60000000,&H60000000,&H60000000", 1)
+            box = box.replace(",0,0,0,0,100,100,0,0,1,6,2,2,", ",0,0,0,0,100,100,0,0,1,0,0,7,", 1)
+            kept.append(punch)
+            kept.append(box)
+    return "\n".join(kept) + "\n"
+
+
+def joke_ass(joke, total, out_path, font=captions.FONT_NAME, tail=0.0, plates=None, meta=None):
     """The joke in pages inside the lower third: the setup first, then the punchline alone in the
     accent colour at the bottom. Every line is its own event on a real line height, the block never
     climbs above JOKE_TOP, and the last line keeps a margin from the bottom edge."""
@@ -343,38 +421,26 @@ def joke_ass(joke, total, out_path, font=captions.FONT_NAME, tail=0.0):
     is_punch = [False] * (len(pages) - len(punch_pages)) + [True] * len(punch_pages)
     chars = [len(" ".join(p)) for p in pages]
     wins = _windows(chars, float(total), tail=float(tail or 0.0))
-    head = captions.HEADER.replace("Style: Cap,{font},46", "Style: Cap,{font},%d" % JOKE_FONT)
-    head = head.format(font=font) if "{font}" in head else head
-    # three styles, and the setup pages keep the plain Cap look: the box is the translucent
-    # plate behind each page, the punchline gets one colour through its own Punch style.
-    # (The earlier version replaced the Cap line itself, so every page fell back to the first
-    # style and the whole clip came out yellow.)
-    kept = []
-    for ln in head.splitlines():
-        kept.append(ln)
-        if ln.startswith("Style: Cap,"):
-            punch = (ln.replace("Style: Cap,", "Style: Punch,", 1)
-                       .replace("&H00FFFFFF", "&H0033DDFF", 1))
-            box = ln.replace("Style: Cap,", "Style: Box,", 1)
-            box = box.replace("&H00FFFFFF,&H00FFFFFF,&H00141414,&H8C000000",
-                              "&H60000000,&H60000000,&H60000000,&H60000000", 1)
-            box = box.replace(",0,0,0,0,100,100,0,0,1,6,2,2,", ",0,0,0,0,100,100,0,0,1,0,0,7,", 1)
-            kept.append(punch)
-            kept.append(box)
-    head = "\n".join(kept) + "\n"
+    head = _header(font)
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(head)
         f.write("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
         for k, page in enumerate(pages):
             a, b = wins[k]
             n = len(page)
+            rect = (plates or {}).get(k) or _box_rect(page, n)
             f.write("Dialogue: 0,%s,%s,Box,,0,0,0,,%s\n"
-                    % (t(a), t(b), _box_shape(page, n)))
+                    % (t(a), t(b), _box_path(rect)))
             for j, row in enumerate(page):
                 y = JOKE_BOTTOM - (n - 1 - j) * JOKE_LINE_H
                 style = "Punch" if is_punch[k] else "Cap"
                 f.write("Dialogue: 1,%s,%s,%s,,0,0,0,,{\\an2\\pos(360,%d)}%s\n"
                         % (t(a), t(b), style, y, row))
+    if meta is not None:
+        meta["pages"] = pages
+        meta["wins"] = wins
+        meta["is_punch"] = is_punch
+        meta["font"] = font
     return out_path
 
 
@@ -409,7 +475,21 @@ def render_clip(joke, audio, out, workdir):
     captions.ensure_font(workdir)
     segs = [("الراوي", joke)]
     ass = os.path.abspath(os.path.join(workdir, "joke.ass"))
-    joke_ass(joke, total, ass, tail=tail)
+    meta = {}
+    joke_ass(joke, total, ass, tail=tail, meta=meta)
+    # the plate is built from the measured ink of each page, not from a character-count guess:
+    # the box has to fit its text with even padding, and no row may cross its edge.
+    plates = {}
+    try:
+        for k, page in enumerate(meta.get("pages") or []):
+            style = "Punch" if meta["is_punch"][k] else "Cap"
+            ink = _rows_rect(page, style, meta.get("font") or captions.FONT_NAME, workdir, k)
+            if ink:
+                plates[k] = _fit_rect(ink)
+        if plates:
+            joke_ass(joke, total, ass, tail=tail, plates=plates, meta=meta)
+    except Exception as e:
+        print("  plate fit fell back to the estimate:", str(e)[:160], flush=True)
     fonts = os.path.abspath(captions.FONT_DIR)
     wmfrag = watermark.chain(workdir)
     wm = ("," + wmfrag) if wmfrag else ""
@@ -462,6 +542,185 @@ def _max_gap(path):
     return round(max(gaps), 2) if gaps else 0.0
 
 
+
+def _luma(clip, t, x, y, w, h):
+    """Mean luma of one crop of one frame, without needing an image library."""
+    import tempfile
+    x = max(0, int(x)); y = max(0, int(y)); w = max(2, int(w)); h = max(2, int(h))
+    fd, tmp = tempfile.mkstemp(suffix=".pgm")
+    os.close(fd)
+    try:
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "%.2f" % t, "-i", clip,
+                        "-frames:v", "1", "-vf", "crop=%d:%d:%d:%d" % (w, h, x, y),
+                        "-pix_fmt", "gray", tmp], check=True)
+        data = open(tmp, "rb").read()
+        i = 0
+        fields = []
+        while len(fields) < 4:
+            if data[i:i + 1] == b"#":
+                while data[i:i + 1] not in (b"\n", b""):
+                    i += 1
+                continue
+            tok = b""
+            while data[i:i + 1].isspace():
+                i += 1
+            while not data[i:i + 1].isspace():
+                tok += data[i:i + 1]
+                i += 1
+            fields.append(tok)
+        px = data[i + 1:]
+        return (sum(px) / float(len(px))) if px else 0.0
+    finally:
+        try:
+            os.remove(tmp)
+        except Exception:
+            pass
+
+
+
+def _crop_luma(clip, t, x, y, w, h):
+    """(w, h, bytes) of one crop of one frame, as 8-bit luma."""
+    import tempfile
+    x = max(0, int(x)); y = max(0, int(y)); w = max(2, int(w)); h = max(2, int(h))
+    fd, tmp = tempfile.mkstemp(suffix=".pgm")
+    os.close(fd)
+    try:
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", "%.2f" % t, "-i", clip,
+                        "-frames:v", "1", "-vf", "crop=%d:%d:%d:%d" % (w, h, x, y),
+                        "-pix_fmt", "gray", tmp], check=True)
+        data = open(tmp, "rb").read()
+        i = 0
+        fields = []
+        while len(fields) < 4:
+            if data[i:i + 1] == b"#":
+                while data[i:i + 1] not in (b"\n", b""):
+                    i += 1
+                continue
+            while data[i:i + 1].isspace():
+                i += 1
+            tok = b""
+            while not data[i:i + 1].isspace():
+                tok += data[i:i + 1]
+                i += 1
+            fields.append(tok)
+        return w, h, data[i + 1:]
+    finally:
+        try:
+            os.remove(tmp)
+        except Exception:
+            pass
+
+
+def _text_box(clip, t, rect, inset=20):
+    """(x0, y0, x1, y1) of the caption text inside a plate, in clip coordinates, or None.
+    The plate has rounded corners, so the crop is inset past them: otherwise the picture
+    showing through the corners reads as text."""
+    bx0, by0, bx1, by1 = rect
+    bx0, by0, bx1, by1 = bx0 + inset, by0 + inset, bx1 - inset, by1 - inset
+    if bx1 - bx0 < 20 or by1 - by0 < 12:
+        return None
+    w, h, px = _crop_luma(clip, t, bx0, by0, bx1 - bx0, by1 - by0)
+    if not px:
+        return None
+    vals = sorted(px)
+    base = vals[int(len(vals) * 0.5)]
+    thresh = max(base + 45, 150)
+    xs = []
+    ys = []
+    for j in range(h):
+        row = px[j * w:(j + 1) * w]
+        for i, v in enumerate(row):
+            if v >= thresh:
+                xs.append(i)
+                ys.append(j)
+    if not xs:
+        return None
+    return (bx0 + min(xs), by0 + min(ys), bx0 + max(xs), by0 + max(ys))
+
+def box_present(clip, ass_path, sample=0):
+    """(ok, note). The owner's rule: every clip carries the caption box, and the box has to fit
+    its text with even padding on all four sides, no row past the edge. This reads the plate and
+    the rows out of the ASS, measures the plate's pixels on the real file, and measures each
+    page's ink from the same rows rendered over black, so the geometry is exact."""
+    import tempfile
+    try:
+        text = open(ass_path, encoding="utf-8").read()
+    except Exception as e:
+        return False, "الكابشن مش مقروء: " + str(e)[:60]
+    font = captions.FONT_NAME
+    for ln in text.splitlines():
+        if ln.startswith("Style: Cap,"):
+            bits = ln.split(",")
+            if len(bits) > 1 and bits[1].strip():
+                font = bits[1].strip()
+            break
+    boxes = []
+    rows = []
+    for ln in text.splitlines():
+        if not ln.startswith("Dialogue:"):
+            continue
+        parts = ln.split(",", 9)
+        if len(parts) < 10:
+            continue
+        h1, m1, s1 = parts[1].split(":")
+        a = int(h1) * 3600 + int(m1) * 60 + float(s1)
+        style = (parts[3] or "").strip()
+        if style == "Box":
+            body = re.sub(r"\{[^}]*\}", "", parts[9])   # drop \pos/\p1 blocks: they carry numbers
+            nums = [int(float(n)) for n in re.findall(r"-?\d+(?:\.\d+)?", body)]
+            if not nums:
+                continue
+            boxes.append((min(nums[0::2]), min(nums[1::2]), max(nums[0::2]), max(nums[1::2]), a))
+        elif style in ("Cap", "Punch"):
+            body = parts[9]
+            pos = re.search(r"\\pos\(\s*(-?\d+)\s*,\s*(-?\d+)\s*\)", body)
+            ypos = int(pos.group(2)) if pos else JOKE_BOTTOM
+            rows.append((a, style, re.sub(r"\{[^}]*\}", "", body).strip(), ypos))
+    if not boxes:
+        return False, "مفيش بوكس في الكابشن"
+    work = tempfile.mkdtemp(prefix="boxchk")
+    todo = list(enumerate(boxes))
+    if sample and len(todo) > sample:      # a long episode: spread the pixel checks, keep it quick
+        step = max(1, len(todo) // sample)
+        todo = todo[::step][:sample]
+    try:
+        for k, (x0, y0, x1, y1, ba) in todo:
+            w, h = x1 - x0, y1 - y0
+            if w < 80 or h < 40:
+                return False, "البوكس صغير أو مش متقاس"
+            page = [(st, tx, yy) for (ra, st, tx, yy) in rows if abs(ra - ba) <= 0.02]
+            if not page:
+                return False, "مفيش كلام جوه البوكس"
+            if len(page) > 3:
+                return False, "%d سطور في صفحة واحدة" % len(page)
+            mid = ba + 0.4
+            inside = _luma(clip, mid, x0 + 18, y0 + 12, w - 36, h - 24)
+            if x0 - 62 > 0:
+                outside = _luma(clip, mid, x0 - 60, y0 + 12, 40, h - 24)
+            else:
+                outside = _luma(clip, mid, x1 + 20, y0 + 12, 40, h - 24)
+            if outside - inside < 10:
+                return False, "البوكس مش ظاهر ورا الكابشن (جوه %.0f بره %.0f)" % (inside, outside)
+            style = "Punch" if any(st == "Punch" for st, _, _ in page) else "Cap"
+            ink = _rows_rect([tx for _, tx, _ in page], style, font, work, k,
+                             [yy for _, _, yy in page])
+            if not ink:
+                return False, "مفيش كلام مقروء في الصفحة"
+            tx0, ty0, tx1, ty1 = ink
+            left, right = tx0 - x0, x1 - tx1
+            top, bottom = ty0 - y0, y1 - ty1
+            if left < 6 or right < 6 or top < 4 or bottom < 4:
+                return False, "الكلام طالع بره البوكس (شمال %d يمين %d فوق %d تحت %d)" % (left, right, top, bottom)
+            if abs(left - right) > max(16, 0.4 * max(left, right)):
+                return False, "حشو البوكس مش متساوي (شمال %d يمين %d)" % (left, right)
+    finally:
+        try:
+            shutil.rmtree(work, ignore_errors=True)
+        except Exception:
+            pass
+    return True, "%d بوكس" % len(boxes)
+
+
 def joke_gate(clip, joke, ass_path, model, registry_path=JOKE_REGISTRY):
     """(ok, reason, info). Same bar as an episode: approved voice and model, Arabic,
     matches the joke, no dead air, captions present, never a repeat of a published joke."""
@@ -480,6 +739,12 @@ def joke_gate(clip, joke, ass_path, model, registry_path=JOKE_REGISTRY):
         reasons.append("الموديل %s مش المعتمد" % (model or "؟"))
     if not os.path.exists(ass_path) or "Dialogue:" not in open(ass_path, encoding="utf-8").read():
         reasons.append("الكابشن مش موجود")
+    try:
+        bok, bnote = box_present(clip, ass_path)
+        if not bok:
+            reasons.append(bnote)
+    except Exception as e:
+        reasons.append("فحص البوكس وقع: " + str(e)[:60])
     setup, punch = split_joke(joke)
     if not setup or len(punch.split()) < 3:
         reasons.append("مفيش مقدمة وقفلة واضحين (القفلة لازم جملة لوحدها بعد المقدمة)")
