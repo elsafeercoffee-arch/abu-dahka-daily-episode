@@ -380,7 +380,8 @@ def make(ep, n, workdir, gemini_key=""):
     segs = segments(ep, n)
     if os.environ.get("VOICES") == "on":
         import voices
-        audio, seg_files = voices.narration_cast(segs, workdir, clean)
+        audio, seg_files = voices.narration_cast(segs, workdir, clean,
+                                                 max_requests=int(os.environ.get("CAST_MAX", "6")))
     elif os.environ.get("TTS_ENGINE", "gemini") == "gemini":
         try:
             audio, seg_files = geminivoice.narration_gemini(segs, workdir, clean, NARRATOR)

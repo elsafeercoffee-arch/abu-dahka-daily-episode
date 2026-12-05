@@ -71,7 +71,7 @@ def ass(lines, seg_files, total, path, work):
                     % (_ts(a), _ts(end), pop, line))
     open(path, "w", encoding="utf-8").write(head + "".join(rows))
     return path
-def narration_cast(segs, workdir, clean=None):
+def narration_cast(segs, workdir, clean=None, max_requests=None):
     """Per-character narration for a full episode, grouped per scene.
 
     Consecutive lines by the same character go into ONE request (the free tier charges per
@@ -98,6 +98,9 @@ def narration_cast(segs, workdir, clean=None):
         else:
             groups.append((key, [t]))
 
+    if max_requests and len(groups) > max_requests:
+        raise RuntimeError("cast needs %d requests for %d lines, budget is %d: trim the scene changes "
+                           "or run it single-voice" % (len(groups), len(lines), max_requests))
     files, models = [], set()
     for gi, (key, texts) in enumerate(groups):
         d = os.path.join(workdir, "g%02d" % gi)
