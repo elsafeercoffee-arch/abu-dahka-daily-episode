@@ -37,11 +37,12 @@ So the slots are dispatched by our own workers:
 
 ## Money and permissions
 
-No spending, no paid plans, no billing changes (owner said no to Gemini billing). Keys 8-10 are unfilled. Never post outside an approved job; no deletes, edits or reposts; never switch voice or model chain silently; no joke or text posts inside 20:45-21:30 Cairo; no TikTok account.
+No spending, no paid plans, no billing changes (owner said no to Gemini billing). Never post outside an approved job; no deletes, edits or reposts; never switch voice or model chain silently; no joke or text posts inside 20:45-21:30 Cairo; no TikTok account.
 
 ## Open items for the owner
 
-- Tonight's 21:00 episode: with the allowance gone it cannot render in the approved voice, so under the current rules there is no episode tonight. The alternative is one fallback voice, which needs his approval and a re-approved voice stamp.
+- Tonight's 21:00 episode: rendered ahead of time on Dec 5 via `render_only=yes` (run 47506972973) because the remaining voice quota on keys 13 and 14 was too thin to gamble on at 20:20. If that run failed, the episode needs a key with quota and a fresh dispatch.
+- The 12:40 Cairo clip slot (jokes cron `35 10 * * *` UTC) still needs its check: dispatch happened yes/no, posted or held, exact failing stage, link if posted. No TTS spend on the check.
 - Contest prize still unset (`/prize`); the monthly announcement posts without a prize line and DMs the owner.
 - Per-character voices await his approval before any episode changes.
 
@@ -51,4 +52,37 @@ No spending, no paid plans, no billing changes (owner said no to Gemini billing)
 - Copy a filled key to a private file: `tools vault write-file --key password --name "Gemini API key account 8" --return-channel telegram`. It returns a path like `/home/sandbox/.vault/gemini-api-key-account-8-<id>/password`, readable from the workspace box. Never print or echo it.
 - Deploy: add `GEMINI8_FILE=<that path>` (then `GEMINI9_FILE`, `GEMINI10_FILE`) to the bot worker deploy command above. `deploy.mjs` maps `GEMINI8` to `GEMINI_API_KEY_8` and so on; the worker's `geminiKeys()` already reads up to `_10`.
 - Verify with ONE request against `gemini-3.5-flash-lite` and **no `thinkingConfig`**: that parameter returns 400 INVALID_ARGUMENT on the lite models, so a bare 400 there is the parameter, not the key. Key 8 answered "تمام" in 1.0s and 2.7s on Dec 5.
-- Status: key 8 deployed and verified Dec 5 11:44 Cairo. Key 9 link sent to the owner, not yet filled. Key 10 not started.
+- Status Dec 5 12:00 Cairo: keys 8, 9, 10, 11, 12, 13 and 14 are all filled and deployed (`GEMINI_API_KEY_8`..`_14`), all in one deploy on the bot worker. Keys 11-14 were deployed in one batch from vault items `Gemini API key account 11`..`account 14`.
+
+## Voice quota, measured Dec 5 12:00 Cairo
+
+The TTS model is `gemini-3.1-flash-tts-preview` and its free allowance is **per project per model per day**, so each key is its own bucket.
+
+| key | voice quota |
+|-----|-------------|
+| 1-9 | dry (per day) |
+| 10 | dry |
+| 11 | dry (went dry during the six-line sample) |
+| 12 | dry (went dry during the sample) |
+| 13 | had quota, carried the hanafy line |
+| 14 | had quota, carried the om_kareem line |
+
+The per-day quota frees at **Sunday Dec 6 ~10:00:24 Cairo** (retryDelay 79800-85200s, quotaId `GenerateRequestsPerDayPerProjectPerModel-FreeTier`).
+
+There is also a **per-minute** cap of one TTS request per project. Multi-line work must rotate keys and wait ~25-60s between calls: `TTS_GAP_SECS=25 python3 voices.py`, or `/tmp/speak_all.py <index>` to render one line at a time.
+
+## Pre-rendering the episode without posting it
+
+```
+curl -X POST -H "Authorization: Bearer $(cat /tmp/ghtok)" -H "Accept: application/vnd.github+json" \
+  https://api.github.com/repos/elsafeercoffee-arch/abu-dahka-daily-episode/actions/workflows/daily.yml/dispatches \
+  -d '{"ref":"main","inputs":{"render_only":"yes"}}'
+```
+
+Returns 204. The run uploads the captioned episode as the `episode-captioned` artifact and posts nothing. The runner never holds the Gemini keys itself: it calls the worker's `/tts`, and the worker walks `GEMINI_API_KEY`..`_14` until one answers, so a render succeeds while any single key still has voice quota. Dec 5 11:58 Cairo: run 47506972973 dispatched this way.
+
+## Two bugs that silently produced caption-less video
+
+- `voices.py` called `geminivoice._concat_with_gaps`, which existed only in the repo copy. The local mirror `/downloads/series/geminivoice.py` was older than the repo. Fixed by committing `voices.py` (6 characters, `TTS_REUSE`, `TTS_GAP_SECS`) and syncing the mirror from the repo. Commit `7ee332b`.
+- The caption rows in `voices.py` ended with a literal backslash-n instead of a newline, so every `Dialogue:` line sat on one physical line and libass reported `Added subtitle file (3 styles, 1 events)` and burned nothing. After the fix it reports 12 events and captions appear on every line. **Always confirm the event count in the ffmpeg log, or look at a frame, before calling a render done.** `promo.py` already wrote real newlines and is not affected.
+- The local mirror can drift from the repo. `for f in *.py; do diff -q $f /downloads/series/$f; done` in the clone before trusting a local failure.
