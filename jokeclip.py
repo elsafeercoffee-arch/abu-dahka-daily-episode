@@ -483,7 +483,9 @@ def render_clip(joke, audio, out, workdir):
     try:
         for k, page in enumerate(meta.get("pages") or []):
             style = "Punch" if meta["is_punch"][k] else "Cap"
-            ink = _rows_rect(page, style, meta.get("font") or captions.FONT_NAME, workdir, k)
+            n = len(page)
+            base = [JOKE_BOTTOM - (n - 1 - j) * JOKE_LINE_H for j in range(n)]
+            ink = _rows_rect(page, style, meta.get("font") or captions.FONT_NAME, workdir, k, base)
             if ink:
                 plates[k] = _fit_rect(ink)
         if plates:
