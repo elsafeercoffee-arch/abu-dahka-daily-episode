@@ -10,6 +10,9 @@ import subprocess
 
 MAX_CHARS = 42      # one caption reads comfortably at this length on a phone
 LINE_BREAK = 24     # longer than this, split into two balanced lines
+CAP_BOTTOM = 636     # bottom baseline of the lowest caption line
+CAP_LINE_H = 74      # real line height, comfortably more than the 46px face
+CAP_CENTER = 360
 GAP = 0.3           # the silence narration() puts between spoken lines
 TAIL = 0.18         # a caption stays a touch past its last word, into the pause
 
@@ -146,7 +149,7 @@ YCbCr Matrix: TV.601
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Cap,{font},46,&H00FFFFFF,&H00FFFFFF,&H00141414,&H8C000000,0,0,0,0,100,100,0,0,3,12,0,2,34,34,88,1
+Style: Cap,{font},46,&H00FFFFFF,&H00FFFFFF,&H00141414,&H8C000000,0,0,0,0,100,100,0,0,1,10,2,2,34,34,88,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -181,7 +184,15 @@ def build_ass(segs, seg_files, paced_total, out_path, font=FONT_NAME):
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(HEADER.format(font=font))
         for a, b, text in events:
-            f.write(f"Dialogue: 0,{_t(a)},{_t(b)},Cap,,0,0,0,,{MOTION}{text}\n")
+            # A two-line caption used to be one event: libass sized the opaque box from the
+            # text block and cut the bottom of the second line. Each line now gets its own
+            # single-line box, stacked with a real gap, so nothing can be clipped.
+            rows = text.split(r"\N")
+            n = len(rows)
+            for k, row in enumerate(rows):
+                y = CAP_BOTTOM - (n - 1 - k) * CAP_LINE_H
+                f.write("Dialogue: 0,%s,%s,Cap,,0,0,0,,{\\an2\\pos(%d,%d)}%s%s\n"
+                        % (_t(a), _t(b), CAP_CENTER, y, MOTION, row))
     return out_path, len(events)
 
 
