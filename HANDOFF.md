@@ -86,3 +86,23 @@ Returns 204. The run uploads the captioned episode as the `episode-captioned` ar
 - `voices.py` called `geminivoice._concat_with_gaps`, which existed only in the repo copy. The local mirror `/downloads/series/geminivoice.py` was older than the repo. Fixed by committing `voices.py` (6 characters, `TTS_REUSE`, `TTS_GAP_SECS`) and syncing the mirror from the repo. Commit `7ee332b`.
 - The caption rows in `voices.py` ended with a literal backslash-n instead of a newline, so every `Dialogue:` line sat on one physical line and libass reported `Added subtitle file (3 styles, 1 events)` and burned nothing. After the fix it reports 12 events and captions appear on every line. **Always confirm the event count in the ffmpeg log, or look at a frame, before calling a render done.** `promo.py` already wrote real newlines and is not affected.
 - The local mirror can drift from the repo. `for f in *.py; do diff -q $f /downloads/series/$f; done` in the clone before trusting a local failure.
+
+## Audio level: one chain for every published file
+
+Owner asked (Dec 5, 12:00 Cairo) for clearer, louder audio: about -14 LUFS integrated, true peak -1 dB, high-pass around 80 Hz, a gentle presence lift around 3-4 kHz, no heavy compression.
+
+`loudness.py` is that chain, and it is called at the end of every renderer:
+
+- `daily.py` -> after `build()`, before the file is posted (`loudness.finish(v)`), so the episode, its 21:00 post and the TikTok-ready short all carry it.
+- `jokeclip.py` -> right after `render_clip()`, before the gate.
+- `voices.py` (cast sample) and `promo.py` -> before the final print.
+
+It remuxes with `-c:v copy`, so picture, captions, watermark and timing never change. It prints one `LOUD <file> before i/tp/lra after i/tp/lra` line; use that as the proof, and it never raises: on any error it leaves the original file untouched and prints `loudness skipped`. Tunables: `LOUD_I`, `LOUD_TP`, `LOUD_LRA`, `LOUD_PRE`, `LOUD_LIMIT`.
+
+Measured Dec 5 on the six-character sample: -17.8 LUFS / -2.8 dBTP before, -14.3 LUFS / -0.7 dBTP after. The chain lands about 0.5 LU under -14 because the limiter trims a little; the true peak reads ~0.3 dB above the -1 ceiling only because the AAC encoder overshoots on decode. Do not "fix" either by lifting the ceiling.
+
+## Open voice question for الحاج سيد
+
+His line "أنا من غير ما أدفع قرش عارف الحل" is not clear enough for the owner. A slower Charon re-take on the approved model (key 14, Dec 5 12:05, style asking for clear unhurried articulation) still transcribes as "أنا من غير مدفع إرش عارف الحل" — the same slur on "ما أدفع قرش". Waiting on his choice: (1) a different voice for the character — Iapetus first, then Gacrux, then Sadaltager, one request each; or (2) keep Charon and give the line air: "أنا من غير ما أدفع ولا قرش، عارف الحل". Do not spend a voice request on this until he picks.
+
+Files: `/downloads/cast_sample_v2.mp4` (six characters, new take, loudness applied), `/downloads/hag_sayed_retake.m4a`.
