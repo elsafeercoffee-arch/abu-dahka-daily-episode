@@ -1,7 +1,5 @@
 name: daily-episode
 on:
-  schedule:
-    - cron: "*/20 18-21 * * *"   # every 20 min 20:00-23:40 Cairo; the script renders from 20:20, posts the video at 21:00, once per day
   workflow_dispatch:
     inputs:
       force:
