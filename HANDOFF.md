@@ -107,11 +107,26 @@ His line "أنا من غير ما أدفع قرش عارف الحل" is not clea
 
 Files: `/downloads/cast_sample_v2.mp4` (six characters, new take, loudness applied), `/downloads/hag_sayed_retake.m4a`.
 
+## Dec 5 12:23: the rule that now governs every render
+
+**Owner stopped all key hunting.** Do not deploy accounts 15-19, do not ask him to fill anything, do not mint vault links for more keys. Adding accounts to multiply the free daily cap is a terms risk on his own Google accounts, and the allowance is per project, so more accounts was never the answer.
+
+The daily product is **6 voice requests: one episode plus five clips**. Plan every day around that number. Extra renders (promo, cast samples, re-takes) wait for the next reset; they never borrow from the day's episode and clips.
+
+Quota frees at about **10:00:24 Cairo** each day (retryDelay 79800-85200s from the last 429).
+
+`VOICES` is **off** in `daily.yml` (commit 57998be) for this reason: the cast build costs 9 requests by scene, which would eat the day before the clips. The cast code stays in `voices.py` (`narration_cast`, grouped per scene, prints `CAST_REQUESTS`), ready for a day the owner decides to trade the clips for a full-cast episode. Under a 6-request day the two cannot coexist; that decision is his.
+
+Nothing publishes on a day the allowance is gone: no episode, no promo, no fallback voice. A missing episode is the correct outcome; a half-cast or off-cast one is not.
+
 ## Dec 5 12:15: voice allowance exhausted everywhere
+
+Every key 1-14 was dry on `gemini-3.1-flash-tts-preview` (the worker returns 503 "tts unavailable" with a 429 from each key in the chain). That is why nothing rendered after 12:07.
+
 
 Every key 1-14 is dry on `gemini-3.1-flash-tts-preview` (the worker returns 503 "tts unavailable" with a 429 from each key in the chain). So neither the promo nor a cast episode can be built until fresh accounts land. Owner is filling vault items "Gemini API key account 15".."19" (links minted 12:10, one-time, 7 days, return channel telegram).
 
-Order he set: **promo first on the first filled key (5 requests, one per line), then the cast episode on the next key (9 requests, grouped per scene)**. Two filled accounts cover both.
+~~Promo first on the first filled key, then the cast episode on the next~~ — superseded at 12:23 by the rule above: no new keys.
 
 Promo request count, for the record: 5 lines, all narrator voice, so one grouped block would be 1 request — but promo.py speaks one request per line on purpose, because five short lines in one request forces the per-line split to be guessed from silence, and that is the drift that made the text disagree with the voice. Do not "optimise" this without solving the split.
 
