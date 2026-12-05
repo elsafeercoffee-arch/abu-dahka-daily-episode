@@ -345,20 +345,23 @@ def joke_ass(joke, total, out_path, font=captions.FONT_NAME, tail=0.0):
     wins = _windows(chars, float(total), tail=float(tail or 0.0))
     head = captions.HEADER.replace("Style: Cap,{font},46", "Style: Cap,{font},%d" % JOKE_FONT)
     head = head.format(font=font) if "{font}" in head else head
-    # a box style for the translucent plate behind each page
+    # three styles, and the setup pages keep the plain Cap look: the box is the translucent
+    # plate behind each page, the punchline gets one colour through its own Punch style.
+    # (The earlier version replaced the Cap line itself, so every page fell back to the first
+    # style and the whole clip came out yellow.)
+    kept = []
     for ln in head.splitlines():
+        kept.append(ln)
         if ln.startswith("Style: Cap,"):
+            punch = (ln.replace("Style: Cap,", "Style: Punch,", 1)
+                       .replace("&H00FFFFFF", "&H0033DDFF", 1))
             box = ln.replace("Style: Cap,", "Style: Box,", 1)
-            box = box.replace("&H00FFFFFF,&H00FFFFFF,&H00141414,&H8C000000", "&H60000000,&H60000000,&H60000000,&H60000000", 1)
+            box = box.replace("&H00FFFFFF,&H00FFFFFF,&H00141414,&H8C000000",
+                              "&H60000000,&H60000000,&H60000000,&H60000000", 1)
             box = box.replace(",0,0,0,0,100,100,0,0,1,6,2,2,", ",0,0,0,0,100,100,0,0,1,0,0,7,", 1)
-            head = head.replace(ln, ln + "\n" + box, 1)
-            break
-    # the punchline gets its own style: one colour for the whole page, every clip
-    for ln in head.splitlines():
-        if ln.startswith("Style: Cap,"):
-            head = head.replace(ln, ln.replace("Style: Cap,", "Style: Punch,", 1)
-                                .replace("&H00FFFFFF", "&H0033DDFF", 1), 1)
-            break
+            kept.append(punch)
+            kept.append(box)
+    head = "\n".join(kept) + "\n"
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(head)
         f.write("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")

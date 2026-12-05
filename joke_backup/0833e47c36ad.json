@@ -3,5 +3,7 @@
  "model": "gemini-3.1-flash-tts-preview",
  "at": "2026-12-05 13:49",
  "match": 0.73,
- "max_gap": 1.06
+ "max_gap": 1.06,
+ "note": "re-rendered from its own audio with the style fix: setup white (Cap), punchline yellow (Punch), translucent box on every page; no voice spent",
+ "duration_s": 11.1
 }
