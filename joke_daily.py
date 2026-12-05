@@ -149,14 +149,19 @@ def main():
     if dry:
         print("DRY: would post", clip, "|", cap[:80], flush=True)
         return
-    d.tg_video(clip, cap)
+    sent = d.tg_video(clip, cap)
+    mid = (sent or {}).get("message_id")
     jc.register_joke(joke, info, registry_path=REGISTRY)
     st["last_slot"] = slot or day
-    st.setdefault("days", {}).setdefault(day, []).append({"at": time.strftime("%H:%M"), "joke": joke,
-                                                          "model": model, "match": info.get("match"),
-                                                          "max_gap": info.get("max_gap")})
+    entry = {"at": time.strftime("%H:%M"), "joke": joke,
+             "model": model, "match": info.get("match"),
+             "max_gap": info.get("max_gap")}
+    if mid:
+        entry["message_id"] = mid
+        entry["link"] = "https://t.me/ai_architct/%s" % mid
+    st.setdefault("days", {}).setdefault(day, []).append(entry)
     json.dump(st, open(STATE, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    print("POSTED", slot or day, flush=True)
+    print("POSTED", slot or day, entry.get("link", ""), flush=True)
 
 
 if __name__ == "__main__":
