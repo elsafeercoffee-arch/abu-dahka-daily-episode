@@ -466,13 +466,40 @@ def channel_link():
     return _LINK[0]
 
 
+SHARE_BTN = "📤 ابعت لصاحبك"      # the owner's rule: this button sits under every video post
+
+
 def share_markup(text=""):
     """One-tap forward: opens Telegram's share sheet with the channel link already in it."""
     link = channel_link()
+    first = " ".join((text or "").split())[:200]      # one clean line: no newlines in the share text
     share = ("https://t.me/share/url?url=" + urllib.parse.quote(link, safe="")
-             + "&text=" + urllib.parse.quote((text or "").strip()[:200], safe=""))
-    return json.dumps({"inline_keyboard": [[{"text": "📤 ابعت لصاحبك", "url": share}]]},
+             + "&text=" + urllib.parse.quote(first, safe=""))
+    return json.dumps({"inline_keyboard": [[{"text": SHARE_BTN, "url": share}]]},
                       ensure_ascii=False)
+
+
+def share_ready():
+    """(ok, note). The gate: a video post must be able to carry the share button, or it does not
+    go out. Checked before sending, so a post never leaves without it."""
+    try:
+        btn = json.loads(share_markup("تجربة"))["inline_keyboard"][0][0]
+    except Exception as e:
+        return False, "زرار المشاركة مش جاهز: " + str(e)[:80]
+    if btn.get("text") != SHARE_BTN:
+        return False, "نص زرار المشاركة غلط: " + str(btn.get("text"))[:40]
+    if not str(btn.get("url", "")).startswith("https://t.me/share/url?"):
+        return False, "زرار المشاركة مش بيفتح شيت الشير"
+    return True, SHARE_BTN
+
+
+def post_has_button(result):
+    """True when Telegram's own answer to sendVideo carries the share button."""
+    try:
+        btn = result["reply_markup"]["inline_keyboard"][0][0]
+    except Exception:
+        return False
+    return btn.get("text") == SHARE_BTN and str(btn.get("url", "")).startswith("https://t.me/share/url?")
 
 
 def tg(method, **p):
@@ -809,7 +836,12 @@ def post(ep, n):  # unused: no episode publishes as text any more
 
 
 def tg_video(path, caption):
-    """Upload the episode video with supports_streaming. Multipart, stdlib only."""
+    """Upload a video with supports_streaming, always with the share button. Multipart, stdlib only.
+    The button is checked before the send (nothing goes out without it) and again on Telegram's
+    own answer (a post that lost it is a failure, not a silent pass)."""
+    ok, note = share_ready()
+    if not ok:
+        raise RuntimeError("post held, no share button: " + note)
     boundary = "----abadahka" + str(int(time.time()))
     parts = []
     for k, v in (("chat_id", chat_id()), ("caption", caption[:1024]), ("supports_streaming", "true"),
@@ -822,7 +854,16 @@ def tg_video(path, caption):
     req = urllib.request.Request(f"https://api.telegram.org/bot{TOKEN}/sendVideo", data=b"".join(parts),
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
     with urllib.request.urlopen(req, timeout=180) as r:
-        return json.load(r)["result"]
+        result = json.load(r)["result"]
+    if not post_has_button(result):
+        print("POST WITHOUT SHARE BUTTON", result.get("message_id"), flush=True)
+        try:
+            dm("البوست %s نزل من غير زرار المشاركة. محتاج يتظبط قبل البوست الجاي."
+               % result.get("message_id"))
+        except Exception as e:
+            print("dm failed:", str(e)[:100], flush=True)
+        raise RuntimeError("post %s went out without the share button" % result.get("message_id"))
+    return result
 
 def media(ep, n, line):
     """Best-effort media: 3 images + narration + Ken Burns MP4, posted AFTER the text post.

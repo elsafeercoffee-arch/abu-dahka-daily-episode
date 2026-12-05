@@ -195,6 +195,19 @@ def main():
         print("inside the episode window, skip", flush=True)
         return
 
+    # the owner's rule: every video post carries the share button. If it cannot be built, the
+    # slot holds instead of posting a clip with no button under it.
+    sok, snote = d.share_ready()
+    if not sok:
+        print("share button not ready, slot held:", snote, flush=True)
+        if not dry:
+            try:
+                d.dm("نكتة %s ما نزلتش: زرار المشاركة مش جاهز (%s)."
+                     % (nf.hhmm(t.tm_hour, t.tm_min), str(snote)[:80]))
+            except Exception as e:
+                print("dm failed:", str(e)[:100], flush=True)
+        return
+
     joke = gen_joke() or from_pool()
     if not joke:
         print("no joke available", flush=True)
