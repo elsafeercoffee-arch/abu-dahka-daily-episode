@@ -2,7 +2,7 @@
 voice, burned captions, watermark, ending on both handles."""
 import json, os, re, sys, time
 
-import captions, daily, geminivoice, stills, watermark
+import captions, cast, daily, geminivoice, stills, watermark
 import fusha
 
 CAPTION = ("شارك أصدقائك في الضحكة\n"
@@ -49,6 +49,11 @@ def ass_file(lines, seg_files, total, path, workdir):
     return path
 
 
+# Each promo line in its own character's voice, in this order. One request per line keeps every
+# caption bound to the audio it belongs to.
+CAST_LINES = ["hag_sayed", "om_kareem", "kareem", "nonna", "abla_sawsan"]
+
+
 def speak_lines(work):
     """One TTS request per line, so every on-screen line has its own audio and its own
     exact start and end. The chunked episode path splits by silence and drifts against
@@ -57,7 +62,9 @@ def speak_lines(work):
     for i, line in enumerate(LINES):
         w = os.path.join(work, "l%02d" % i)
         os.makedirs(w, exist_ok=True)
-        path = geminivoice._speak_worker({"text": line, "voice": daily.NARRATOR}, w)
+        who = CAST_LINES[i % len(CAST_LINES)] if os.environ.get("PROMO_CAST") == "on" else None
+        voice = cast.voice_for(who) if who else daily.NARRATOR
+        path = geminivoice._speak_worker({"text": line, "voice": voice}, w)
         try:
             models.add(open(os.path.join(w, "tts_model.txt")).read().strip())
         except Exception:
