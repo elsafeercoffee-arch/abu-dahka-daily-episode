@@ -11,7 +11,8 @@ STATE = "jokes_state.json"
 REGISTRY = jc.JOKE_REGISTRY
 POOL = "jokes_pool.txt"
 SLOTS = [(10, 0), (12, 30), (15, 30), (18, 30), (20, 30)]   # 10:00 draws on the fresh allowance
-WINDOW = 20          # minutes after a slot that still counts as that slot
+WINDOW = 60          # minutes after a slot that still counts as that slot (GitHub can start late)
+LEAD = 10            # minutes before a slot that still counts (a run may fire a little early)
 BLOCK_FROM = 20 * 60 + 45   # never post a joke 20:45-21:30 (the episode slot)
 LINE = "© Copyright Sovereign_Master architect 01102144466"
 
@@ -31,9 +32,15 @@ def slot_key():
     mins = t.tm_hour * 60 + t.tm_min
     for h, m in SLOTS:
         start = h * 60 + m
-        if start <= mins <= start + WINDOW:
+        if start - LEAD <= mins <= start + WINDOW:
             return "%04d-%02d-%02d-%02d%02d" % (t.tm_year, t.tm_mon, t.tm_mday, h, m)
     return ""
+
+
+def nearest_slot(mins):
+    """(label, minutes away) of the closest slot, for a loud skip message."""
+    best = min(SLOTS, key=lambda hm: abs((hm[0] * 60 + hm[1]) - mins))
+    return "%02d:%02d" % best, (best[0] * 60 + best[1]) - mins
 
 
 def load_json(p, default):
@@ -75,12 +82,25 @@ def main():
     force = str(os.environ.get("FORCE", "")).strip().lower() in ("1", "yes", "true")
     slot = slot_key()
     if not force and not slot:
-        print("not a joke slot, nothing to do", flush=True)
+        t0 = cairo_now()
+        mins_now = t0.tm_hour * 60 + t0.tm_min
+        label, delta = nearest_slot(mins_now)
+        why = ("SKIPPED FOR TIMING: this run started at %02d:%02d Cairo, which is outside every "
+               "joke slot window (%s is the nearest, %+d min away; each slot accepts %d min before "
+               "and %d min after). Nothing was posted." % (t0.tm_hour, t0.tm_min, label, delta, LEAD, WINDOW))
+        print(why, flush=True)
+        if os.environ.get("GITHUB_EVENT_NAME", "") == "schedule" and not dry:
+            try:
+                d.dm("⚠️ جوب نكتة الساعة اشتغل متأخر/بره وقته (%02d:%02d القاهرة) ومفيش نكتة اتنشرت. "
+                     "أقرب سلوت %s، الفرق %+d دقيقة. لو ده اتكرر هوسّع النافذة."
+                     % (t0.tm_hour, t0.tm_min, label, delta))
+            except Exception:
+                pass
         return
     st = load_json(STATE, {})
     day = time.strftime("%Y-%m-%d", cairo_now())
     if not force and st.get("last_slot") == slot:
-        print("slot already done:", slot, flush=True)
+        print("SKIPPED: slot %s already posted today, nothing to do" % slot, flush=True)
         return
     t = cairo_now()
     mins_now = t.tm_hour * 60 + t.tm_min
