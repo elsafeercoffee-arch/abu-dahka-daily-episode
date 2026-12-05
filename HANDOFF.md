@@ -44,3 +44,11 @@ No spending, no paid plans, no billing changes (owner said no to Gemini billing)
 - Tonight's 21:00 episode: with the allowance gone it cannot render in the approved voice, so under the current rules there is no episode tonight. The alternative is one fallback voice, which needs his approval and a re-approved voice stamp.
 - Contest prize still unset (`/prize`); the monthly announcement posts without a prize line and DMs the owner.
 - Per-character voices await his approval before any episode changes.
+
+## Gemini keys 8-10: how to add one
+
+- The owner fills them through a vault link, never in chat. Vault items are named `Gemini API key account 8`, `account 9`, `account 10`.
+- Copy a filled key to a private file: `tools vault write-file --key password --name "Gemini API key account 8" --return-channel telegram`. It returns a path like `/home/sandbox/.vault/gemini-api-key-account-8-<id>/password`, readable from the workspace box. Never print or echo it.
+- Deploy: add `GEMINI8_FILE=<that path>` (then `GEMINI9_FILE`, `GEMINI10_FILE`) to the bot worker deploy command above. `deploy.mjs` maps `GEMINI8` to `GEMINI_API_KEY_8` and so on; the worker's `geminiKeys()` already reads up to `_10`.
+- Verify with ONE request against `gemini-3.5-flash-lite` and **no `thinkingConfig`**: that parameter returns 400 INVALID_ARGUMENT on the lite models, so a bare 400 there is the parameter, not the key. Key 8 answered "تمام" in 1.0s and 2.7s on Dec 5.
+- Status: key 8 deployed and verified Dec 5 11:44 Cairo. Key 9 link sent to the owner, not yet filled. Key 10 not started.
