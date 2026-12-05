@@ -597,6 +597,18 @@ CAST_PROMPT = """
 - ممنوع أي تبديل بين شخصيتين جوه مشهد واحد. التبديل بيحصل مرة واحدة بس بين مشهد ومشهد.
 """
 
+CAST_HEAD = """شكل الحلقة (قاعدة إلزامية قبل أي حاجة): الحلقة دي بتتقرا بأصوات العيلة الستة، فكل سطر لازم يكون منسوب لشخصية بالاسم، وممنوع سطر راوي تماماً.
+- ستة مشاهد بالظبط، كل مشهد لشخصية واحدة: الحاج سيد، أم كريم، كريم، نونة، حنفي، أبلة سوسن. كل شخصية مشهد واحد بس، والستة كلهم موجودين.
+- جوه المشهد، كل السطور لنفس الشخصية ورا بعض. التبديل بين شخصيتين بيحصل مرة واحدة بس بين مشهد ومشهد.
+- كل مشهد 2-3 سطور، والحلقة كلها 12-15 سطر، 380-420 كلمة.
+- الحوار بس: "اسم الشخصية: الكلام". ممنوع راوي، ممنوع وصف، ممنوع أي سطر من غير اسم شخصية.
+
+"""
+
+
+CAST_TAIL = """
+تأكيد أخير قبل ما تكتب: ستة مشاهد، ست شخصيات، كل مشهد لشخصية واحدة، مفيش راوي، ومفيش تبديل جوه المشهد. لو كتبت راوي أو خلطت شخصيتين في مشهد، الحلقة هتترفض.
+"""
 
 def parse_json(t):
     """Models sometimes wrap JSON in prose; take the outermost object."""
@@ -691,16 +703,33 @@ def write_episode(s, ser, n):
     memory = open("story.md", encoding="utf-8").read()
     votes = votes_text(s)
     cb = continuity_block(ser)
+    _extra = ""
     for _ in range(3):
         try:
-            _p = PROMPT + (CAST_PROMPT if os.environ.get("VOICES") == "on" else "")
+            cast_on = os.environ.get("VOICES") == "on"
+            _p = (CAST_HEAD + PROMPT + CAST_TAIL) if cast_on else PROMPT
+            if cast_on and _extra:
+                _p = _p + "\n\nملاحظة من المحرر على المحاولة اللي فاتت: " + _extra
             ep = parse_json(gemini(_p.format(memory=memory[-6000:], votes=votes, n=n, **cb)))
             ep, left = egyptianize(ep)
             if not check(ep) and LAST_FUSHA[0]:
                 print("fusha gate rejected, rewriting:", LAST_FUSHA[0][:160], flush=True)
                 ep, left = egyptianize(ep, extra=LAST_FUSHA[0])
             print("msa leftovers:", left, "| fusha:", LAST_FUSHA[0] or "clean", flush=True)
-            if check(ep): return ep
+            if check(ep):
+                if os.environ.get("VOICES") == "on":
+                    import cast as _cast
+                    _spk = [_cast.speaker_of(t) for _v, t in segments(ep, n)]
+                    _blocks = 1
+                    for _a, _b in zip(_spk, _spk[1:]):
+                        if _a != _b:
+                            _blocks += 1
+                    if _blocks > int(os.environ.get("CAST_MAX", "6")):
+                        _extra = ("الحلقة دي طلعت %d مشهد/تبديل صوت بدل 6، وفيها راوي أو تبديل جوه المشهد. "
+                                  "اكتبها تاني: ستة مشاهد، كل مشهد لشخصية واحدة، مفيش راوي خالص." % _blocks)
+                        print("cast shape rejected:", _blocks, "blocks", flush=True)
+                        continue
+                return ep
         except Exception as e: print("write failed", e)
     return None
 
