@@ -4,6 +4,7 @@ the gate is never posted: the slot is skipped and the owner is told why."""
 import json, os, subprocess, sys, time
 
 import daily as d
+import notify_fail as nf
 import fusha
 import jokeclip as jc
 
@@ -18,9 +19,34 @@ LINE = "© Copyright Sovereign_Master architect 01102144466"
 
 PROMPT = """اكتب نكتة مصرية بلدي واحدة قصيرة، من 20 لـ 40 كلمة (تتقري في 10-25 ثانية)،
 بالعامية المصرية (لهجة القاهرة)، فكرة واحدة بس، من غير إيحاءات ولا سياسة ولا دين ولا شتيمة
-ولا كلام عن أشخاص حقيقيين. آخر جملة لازم تكون القفلة اللي بتضحك، جملة تتحكى لوحدها.
+ولا كلام عن أشخاص حقيقيين.
+الشكل: جملة أو اتنين مقدمة بتشرح الموقف بوضوح، وبعدهم آخر جملة لوحدها هي القفلة اللي بتضحك.
+الوضوح أهم حاجة (قاعدة المالك): كلام مصري بسيط يتفهم من أول سماع وأول قراية، من غير كلمة
+مكسورة، ولا إشارة لحاجة محتاجة تعرفها قبل كده، ولا كلمة معناها مش واضح لواحد غريب.
 اكتب النكتة بس، من غير مقدمة ولا شرح.
 رجّع JSON بالشكل: {"joke": "النكتة"}"""
+
+CLEAR_PROMPT = """اقرا النكتة دي زي واحد غريب أول مرة يشوفها، من غير صوت. قرر بصراحة:
+هل بتتفهم من أول قراية؟ هل فيها كلمة مكسورة أو مش مصرية أو معناها مش واضح؟ هل فيها إشارة
+لحاجة لازم تعرفها قبل كده؟ هل القفلة واضحة وبتضحك؟
+النكتة: %s
+رجّع JSON بس: {"clear": true أو false, "why": "سبب قصير بالعربي"}"""
+
+
+def joke_is_clear(joke):
+    """The owner's rule (Dec 5): a stranger must understand the joke without the audio.
+    Fails closed: no answer from the reader means not cleared."""
+    setup, punch = jc.split_joke(joke)
+    if not setup or len(punch.split()) < 3:
+        return False, "مفيش مقدمة وقفلة واضحين"
+    for _ in range(2):
+        try:
+            v = json.loads(d.gemini(CLEAR_PROMPT % joke))
+            if isinstance(v, dict) and "clear" in v:
+                return bool(v["clear"]), str(v.get("why", ""))[:120]
+        except Exception as e:
+            print("clarity reader failed:", str(e)[:100], flush=True)
+    return False, "قارئ الوضوح ما ردّش"
 
 
 def cairo_now():
@@ -64,6 +90,10 @@ def gen_joke():
         if not fok:
             print("writer returned fusha, retry:", fwhy, flush=True)
             continue
+        cok, cwhy = joke_is_clear(j)
+        if not cok:
+            print("writer joke not clear, retry:", cwhy, flush=True)
+            continue
         return j
     return ""
 
@@ -73,7 +103,10 @@ def from_pool():
     import hashlib
     for j in [x.strip() for x in open(POOL, encoding="utf-8").read().split("\n\n") if x.strip()]:
         if hashlib.sha256(jc._norm(j).encode()).hexdigest() not in used:
-            return j
+            cok, cwhy = joke_is_clear(j)
+            if cok:
+                return j
+            print("pool joke not clear, skipped:", cwhy, flush=True)
     return ""
 
 
@@ -91,9 +124,8 @@ def main():
         print(why, flush=True)
         if os.environ.get("GITHUB_EVENT_NAME", "") == "schedule" and not dry:
             try:
-                d.dm("⚠️ جوب نكتة الساعة اشتغل متأخر/بره وقته (%02d:%02d القاهرة) ومفيش نكتة اتنشرت. "
-                     "أقرب سلوت %s، الفرق %+d دقيقة. لو ده اتكرر هوسّع النافذة."
-                     % (t0.tm_hour, t0.tm_min, label, delta))
+                d.dm("نكتة الساعة ما نزلتش لأن التشغيل جه بره وقته. مفيش أي حاجة اتصرفت.\n"
+                     "الجاية %s." % nf.next_slot(nf.cairo_now()))
             except Exception:
                 pass
         return
@@ -136,8 +168,8 @@ def main():
             f.write("%s\t%s\t%s\n" % (time.strftime("%Y-%m-%d %H:%M"), why, joke[:80]))
         if not dry:
             try:
-                d.dm("نكتة %02d:%02d اتلغت ومش هتتنشر.\nالسبب: %s\nالوقت المتبقي للحلقة: %d دقيقة"
-                     % (t.tm_hour, t.tm_min, why, max(0, (21 * 60) - (t.tm_hour * 60 + t.tm_min))))
+                d.dm("نكتة %s ما نزلتش. ما عدّتش الفحص: %s\nالجاية %s."
+                     % (nf.hhmm(t.tm_hour, t.tm_min), str(why)[:90], nf.next_slot(nf.cairo_now())))
             except Exception as e:
                 print("dm failed:", str(e)[:100], flush=True)
         return

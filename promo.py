@@ -86,8 +86,11 @@ def main():
     os.makedirs(work, exist_ok=True)
     segs = [(daily.NARRATOR, l) for l in LINES]
     cached = [os.path.join(work, "l%02d" % i, "tts_raw.mp3") for i in range(len(LINES))]
-    if os.environ.get("REUSE") == "1" and all(os.path.exists(c) for c in cached) and os.path.exists(os.path.join(work, "narration.mp3")):
-        audio, seg_files = os.path.join(work, "narration.mp3"), cached
+    if os.environ.get("REUSE") == "1" and all(os.path.exists(c) for c in cached):
+        # Rebuild the joined audio from the cached line files every time. Reusing a stale
+        # narration.mp3 after a re-record shipped the old words with the new captions.
+        audio = geminivoice._concat_with_gaps(cached, work, "narration.mp3")
+        seg_files = cached
     else:
         audio, seg_files = speak_lines(work)
     audio = daily.pace_audio(audio, work)

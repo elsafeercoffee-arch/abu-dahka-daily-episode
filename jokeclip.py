@@ -131,38 +131,81 @@ def cut_jokes(raw, jokes, workdir):
 
 
 
-def joke_ass(joke, total, out_path, font=captions.FONT_NAME):
-    """The whole joke on screen, big and centered, for the length of the clip."""
-    def t(sec):
-        h = int(sec // 3600); m = int((sec % 3600) // 60); sec = sec % 60
-        return f"{h}:{m:02d}:{sec:05.2f}"
-    words = joke.split()
+def split_joke(joke):
+    """(setup sentences, punchline): the last sentence is the punchline, alone."""
+    parts = [x.strip() for x in re.split(r"(?<=[.!؟?])\s+", joke.strip()) if x.strip()]
+    if len(parts) < 2:
+        return [], (parts[0] if parts else joke.strip())
+    return parts[:-1], parts[-1]
+
+
+def _wrap(text, width=26):
     lines, cur = [], []
-    for w in words:
+    for w in text.split():
         cur.append(w)
-        if sum(len(x) + 1 for x in cur) >= 26:
+        if sum(len(x) + 1 for x in cur) >= width:
             lines.append(" ".join(cur)); cur = []
     if cur:
         lines.append(" ".join(cur))
-    rows = lines[:5]
-    head = captions.HEADER.replace("Style: Cap,{font},46", "Style: Cap,{font},54")
+    return lines
+
+
+JOKE_FONT = 44          # big enough to read on a phone, small enough for the lower third
+JOKE_LINE_H = 58        # real line height: the 44px face never touches the line above it
+JOKE_BOTTOM = 664       # baseline of the last line: a real margin from the bottom edge
+JOKE_TOP = 480          # nothing above this: the whole block lives in the lower third
+JOKE_MAX_ROWS = 3       # rows on screen at once, so the block never climbs into the faces
+JOKE_WRAP = 34
+
+
+def _pages(rows, per=JOKE_MAX_ROWS):
+    return [rows[i:i + per] for i in range(0, len(rows), per)] or [[]]
+
+
+def joke_ass(joke, total, out_path, font=captions.FONT_NAME):
+    """The joke in pages inside the lower third: the setup first, then the punchline alone in the
+    accent colour at the bottom. Every line is its own event on a real line height, the block never
+    climbs above JOKE_TOP, and the last line keeps a margin from the bottom edge."""
+    def t(sec):
+        h = int(sec // 3600); m = int((sec % 3600) // 60); sec = sec % 60
+        return "%d:%02d:%05.2f" % (h, m, sec)
+    setup, punch = split_joke(joke)
+    setup_rows = _wrap(" ".join(setup), JOKE_WRAP) if setup else []
+    punch_rows = _wrap(punch, JOKE_WRAP)
+    pages = _pages(setup_rows) + [_pages(punch_rows)[0]]
+    pages = [p for p in pages if p]
+    is_punch = [False] * (len(pages) - 1) + [True]
+    chars = [len(" ".join(p)) for p in pages]
+    tot = float(sum(chars) or 1)
+    head = captions.HEADER.replace("Style: Cap,{font},46", "Style: Cap,{font},%d" % JOKE_FONT)
     head = head.format(font=font) if "{font}" in head else head
-    line_h = 80          # real line height for the 54px face: lines never touch or clip
-    bottom = 636
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(head)
         f.write("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
-        for k, row in enumerate(rows):          # one event per line, each placed on its own baseline
-            y = bottom - (len(rows) - 1 - k) * line_h
-            f.write("Dialogue: 0,%s,%s,Cap,,0,0,0,,{\\an2\\pos(360,%d)}%s\n"
-                    % (t(0.15), t(max(0.4, total - 0.1)), y, row))
+        acc = 0.0
+        for k, page in enumerate(pages):
+            a = 0.15 if k == 0 else min(total - 0.2, acc / tot * total + 0.10)
+            acc += chars[k]
+            b = total - 0.10 if k == len(pages) - 1 else min(total - 0.2, acc / tot * total + 0.10)
+            if b <= a:
+                b = min(total - 0.05, a + 0.6)
+            n = len(page)
+            for j, row in enumerate(page):
+                y = JOKE_BOTTOM - (n - 1 - j) * JOKE_LINE_H
+                colour = "\\1c&H33DDFF&" if is_punch[k] else ""
+                f.write("Dialogue: 0,%s,%s,Cap,,0,0,0,,{\\an2\\pos(360,%d)%s}%s\n"
+                        % (t(a), t(b), y, colour, row))
     return out_path
+
 
 def render_clip(joke, audio, out, workdir):
     os.makedirs(workdir, exist_ok=True)
     img = os.path.join(workdir, "img.png")
     if not os.path.exists(img):
-        prompt = characters.prompt(joke[:160], joke)
+        prompt = (characters.prompt(joke[:160], joke) +
+                  " Composition: the characters sit in the upper two thirds of the square frame,"
+                  " all faces well above the middle, and the bottom third of the frame is empty"
+                  " floor with nothing in it.")
         if not fetch_image(prompt, img):
             if not stills.copy_to(joke, img):
                 raise RuntimeError("no image")
@@ -234,6 +277,44 @@ def joke_gate(clip, joke, ass_path, model, registry_path=JOKE_REGISTRY):
         reasons.append("الموديل %s مش المعتمد" % (model or "؟"))
     if not os.path.exists(ass_path) or "Dialogue:" not in open(ass_path, encoding="utf-8").read():
         reasons.append("الكابشن مش موجود")
+    setup, punch = split_joke(joke)
+    if not setup or len(punch.split()) < 3:
+        reasons.append("مفيش مقدمة وقفلة واضحين (القفلة لازم جملة لوحدها بعد المقدمة)")
+    try:
+        evs = []
+        for ln in open(ass_path, encoding="utf-8").read().splitlines():
+            if not ln.startswith("Dialogue:"):
+                continue
+            parts = ln.split(",", 9)
+            txt = parts[9] if len(parts) > 9 else ""
+            m = re.search(r"\\pos\(\s*360\s*,\s*(\d+)\s*\)", txt)
+            if m:
+                evs.append((int(m.group(1)), "\\1c&H33DDFF&" in txt))
+        if not evs:
+            reasons.append("الكابشن مش متحط في البلوك الصح")
+        else:
+            ys = [y for y, _ in evs]
+            if min(ys) < JOKE_TOP:
+                reasons.append("الكابشن طالع فوق على الوشوش، لازم كله في التلت التحتاني")
+            if max(ys) > JOKE_BOTTOM:
+                reasons.append("آخر سطر نازل على الحرف، مفيش هامش من تحت")
+            if max(ys) < JOKE_BOTTOM - 4:
+                reasons.append("آخر سطر مش واقف على أرضية البلوك")
+            sy = sorted(set(ys))
+            if any(b - a < 50 for a, b in zip(sy, sy[1:])):
+                reasons.append("السطور لازقة في بعضها")
+            if not evs[-1][1]:
+                reasons.append("القفلة مش آخر سطر على الشاشة")
+    except Exception:
+        pass
+    try:
+        ass_txt = open(ass_path, encoding="utf-8").read()
+        cap_words = _norm(re.sub(r"\{[^}]*\}|Dialogue:[^,]*(?:,[^,]*){8},", " ", ass_txt))
+        missing = [w for w in _norm(joke).split() if w not in set(cap_words.split())]
+        if missing:
+            reasons.append("الكابشن مش نفس كلام النكتة: ناقص " + " ".join(missing[:4]))
+    except Exception:
+        pass
     dur_s = round(dur(clip), 2)
     if dur_s < 10.0 or dur_s > 25.0:
         reasons.append("الطول %.0f ثانية، المطلوب 10-25" % dur_s)
@@ -243,7 +324,8 @@ def joke_gate(clip, joke, ass_path, model, registry_path=JOKE_REGISTRY):
     try:
         t = _stt(clip)
     except Exception as e:
-        return False, "الترانسكريبت فشل: " + str(e)[:80], {}
+        reasons.append("الترانسكريبت فشل: " + str(e)[:80])
+        return False, "؛ ".join(reasons), {}
     lang = (t.get("language") or "").lower()
     if not (lang.startswith("arab") or lang == "ar"):
         reasons.append("اللغة %s" % (t.get("language") or "؟"))

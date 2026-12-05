@@ -786,7 +786,7 @@ def backup(s, n=None):
         if not ep.get("verified"):
             print("backup %s used WITHOUT dialect/safety verification" % f, flush=True)
             try:
-                dm("الحلقة نزلت من نسخة احتياطية لسه ما اتأكدتش لغويًا. محتاج مراجعة.")
+                dm("حلقة النهاردة نزلت من نسخة احتياطية ما اتأكدتش لغويًا. محتاج تبص عليها.")
             except Exception:
                 pass
         return ep
@@ -1102,9 +1102,9 @@ def fail_no_publish(stage, reason, s, n=None):
     except Exception:
         pass
     if left > 0:
-        when = "فاضل %d دقيقة على 9 بالليل" % left
+        when = "البوست لسه ٩ بالليل، ولو ما نزلتش النهاردة، الحلقة الجاية بكرة ٩ بالليل."
     else:
-        when = "الوقت عدّى 9 بالليل بـ %d دقيقة" % (-left)
+        when = "وقت البوست عدّى النهاردة. الحلقة الجاية بكرة ٩ بالليل."
     # tell him once per stage per day: the publish window retries every 20 minutes, and a
     # repeated DM adds noise without adding information
     told = s.setdefault("fail_dm", {"date": now.strftime("%Y-%m-%d"), "stages": []})
@@ -1114,8 +1114,17 @@ def fail_no_publish(stage, reason, s, n=None):
     if stage not in told["stages"]:
         told["stages"].append(stage)
         try:
-            dm("⚠️ حلقة النهاردة ما نزلتش.\nالمرحلة: %s\nالسبب: %s\n%s.\nمفيش نشر نص بدل الفيديو، ومفيش تكرار."
-               % (stage, str(reason)[:300], when))
+            # his message: what stopped, whether anything was spent, what is next with a time.
+            # the technical reason stays in voice_check.log and series.json, not in his chat.
+            stopped = {"script": "كتابة الحلقة", "duplicate": "لقيت الحلقة مكررة",
+                       "render": "بناء الفيديو", "video": "بناء الفيديو",
+                       "send": "النشر على القناة"}.get(stage, "بناء الحلقة")
+            lines = ["حلقة النهاردة ما نزلتش.",
+                     "الحلقة طلعت مكررة." if stage == "duplicate" else "وقفت في: " + stopped]
+            if stage in ("script", "duplicate"):     # nothing has been paid for at this point
+                lines.append("مفيش أي حاجة اتصرفت.")
+            lines.append(when)
+            dm("\n".join(lines))
         except Exception:
             pass
     save_state(s)
@@ -1146,7 +1155,7 @@ def main():
             missed = gap - 1
             ser.setdefault("gaps", []).append({"from": prev, "to": today, "missed": missed})
             save_series(ser)
-            dm("⚠️ فاتت %d حلقة بين %s و%s. السلسلة مكملة من حلقة %d، ومفيش إعادة ترقيم ولا تكرار."
+            dm("فاتت %d حلقة بين %s و%s. السلسلة مكملة من حلقة %d زي ما هي."
                % (missed, prev, today, ser["episode"] + 1))
     if not FORCE and (late_min < PREP_MIN or late_min > LATE_MAX):
         save_state(s); return
@@ -1255,11 +1264,10 @@ def main():
     with open("story.md", "a", encoding="utf-8") as f:
         f.write(f"\n- حلقة {n} ({ep['title']}): {ep['summary']}\n")
     if late_min > 30:
-        dm(f"حلقة {n} نزلت متأخرة {late_min} دقيقة عن 9 بالليل.")
+        dm(f"حلقة {n} نزلت متأخرة {late_min} دقيقة عن ٩ بالليل.")
     if used_backup:
-        dm(f"حلقة {n} نزلت من الاحتياطي. باقي {len(glob.glob('backup_*.json')) - len(s['backup_used'])}.")
-    if used_backup:
-        dm("الحلقة %d نزلت من نسخة احتياطية. الترانسكريبت في voice_check.log." % n)
+        dm("حلقة %d نزلت من الاحتياطي، باقي %d. الترانسكريبت في voice_check.log."
+           % (n, len(glob.glob('backup_*.json')) - len(s['backup_used'])))
     save_state(s)
 
 if __name__ == "__main__": main()
