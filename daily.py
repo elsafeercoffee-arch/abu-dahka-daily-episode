@@ -8,6 +8,7 @@ import characters
 import stills
 import watermark
 import geminivoice
+import cast
 import fusha
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -148,6 +149,34 @@ def hook_line(ep, target=45):
         if words >= target - 10:
             break
     return " ".join(pick)
+
+
+def cast_segments(ep, n):
+    """(speaker_key, text) for the cast build. Dialogue keeps its character; a line with no
+    name stays with the speaker before it, so a character's paragraph is one block; narration
+    is None. This is what makes an episode cost one request per scene instead of per line."""
+    out = []
+    hook = hook_line(ep)
+    if hook:
+        out.append((None, hook))
+    out.append((None, f"عيلة أبو ضحكة. حلقة رقم {n}. {ep['title']}."))
+    cur = None
+    for raw in (ep.get("body") or "").split("\n"):
+        line = raw.strip()
+        if not line or line.startswith("(") or re.match(r"^[-*=_#]{3,}$", line):
+            continue
+        m = re.match(r"^(مشهد \d+)\s*[:：]\s*(.+)$", line)
+        if m:
+            out.append((None, f"{m.group(1)}. {m.group(2)}."))
+            cur = None
+            continue
+        m = re.match(r"^([^:：]{2,20})\s*[:：]\s*(.+)$", line)
+        if m:
+            cur = cast.speaker_of(line)
+            out.append((cur, m.group(2)))
+        else:
+            out.append((cur, line))
+    return out
 
 
 def segments(ep, n):
@@ -380,7 +409,7 @@ def make(ep, n, workdir, gemini_key=""):
     segs = segments(ep, n)
     if os.environ.get("VOICES") == "on":
         import voices
-        audio, seg_files = voices.narration_cast(segs, workdir, clean,
+        audio, seg_files = voices.narration_cast(cast_segments(ep, n), workdir, clean,
                                                  max_requests=int(os.environ.get("CAST_MAX", "6")))
     elif os.environ.get("TTS_ENGINE", "gemini") == "gemini":
         try:
@@ -597,11 +626,14 @@ CAST_PROMPT = """
 - ممنوع أي تبديل بين شخصيتين جوه مشهد واحد. التبديل بيحصل مرة واحدة بس بين مشهد ومشهد.
 """
 
-CAST_HEAD = """شكل الحلقة (قاعدة إلزامية قبل أي حاجة): الحلقة دي بتتقرا بأصوات العيلة الستة، فكل سطر لازم يكون منسوب لشخصية بالاسم، وممنوع سطر راوي تماماً.
-- ستة مشاهد بالظبط، كل مشهد لشخصية واحدة: الحاج سيد، أم كريم، كريم، نونة، حنفي، أبلة سوسن. كل شخصية مشهد واحد بس، والستة كلهم موجودين.
-- جوه المشهد، كل السطور لنفس الشخصية ورا بعض. التبديل بين شخصيتين بيحصل مرة واحدة بس بين مشهد ومشهد.
-- كل مشهد 2-3 سطور، والحلقة كلها 12-15 سطر، 380-420 كلمة.
-- الحوار بس: "اسم الشخصية: الكلام". ممنوع راوي، ممنوع وصف، ممنوع أي سطر من غير اسم شخصية.
+CAST_HEAD = """اكتب الحلقة على الهيكل ده بالظبط، مشهد ورا مشهد، بالترتيب، من غير زيادة ولا نقصان:
+مشهد 1 — الحاج سيد: 3 سطور حوار، كلها بصوته، ورا بعض.
+مشهد 2 — أم كريم: 3 سطور، كلها بصوتها.
+مشهد 3 — كريم: 3 سطور، كلها بصوته.
+مشهد 4 — نونة: 2 سطور، كلها بصوتها.
+مشهد 5 — حنفي: 2 سطور، كلها بصوته.
+مشهد 6 — أبلة سوسن: 2 سطور، كلها بصوتها، وتقفل بالقفلة.
+كل سطر بيبدأ بـ"اسم الشخصية: " ومفيش سطر راوي خالص، ومفيش شخصية بتتكلم في مشهد مش بتاعها.
 
 """
 
@@ -719,7 +751,7 @@ def write_episode(s, ser, n):
             if check(ep):
                 if os.environ.get("VOICES") == "on":
                     import cast as _cast
-                    _spk = [_cast.speaker_of(t) for _v, t in segments(ep, n)]
+                    _spk = [_k for _k, _t in cast_segments(ep, n)]
                     _blocks = 1
                     for _a, _b in zip(_spk, _spk[1:]):
                         if _a != _b:

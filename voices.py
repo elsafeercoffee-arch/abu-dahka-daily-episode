@@ -86,7 +86,8 @@ def narration_cast(segs, workdir, clean=None, max_requests=None):
         t = clean(text) if clean else text
         if not t:
             continue
-        lines.append((cast.speaker_of(text), t))
+        key = voice if (voice is None or voice in cast.CAST) else cast.speaker_of(text)
+        lines.append((key, t))
     if not lines:
         raise RuntimeError("nothing to speak")
 
