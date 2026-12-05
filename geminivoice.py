@@ -29,6 +29,8 @@ CHUNK_WORDS = int(os.environ.get("TTS_CHUNK_WORDS", "150"))
 GAP = 0.3                     # the silence between lines, same as the edge-tts path
 STYLE = ("Read exactly the text below, word for word, as a warm Cairene family sitcom. "
          "Every speaker keeps their own voice. Speak colloquial Egyptian Arabic naturally, "
+         "clearly and unhurried, articulating every word, a little slower than a natural "
+         "pace so nothing blurs, "
          "with light comic timing and no exaggeration. Do not add, invent, improvise, repeat "
          "or continue anything. Read each line once, in order, and leave a short pause "
          "between lines.")

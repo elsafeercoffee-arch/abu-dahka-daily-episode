@@ -6,7 +6,7 @@ import time
 import captions, cast, daily, geminivoice, stills, watermark
 
 SAMPLE = [
-    ("hag_sayed", "أنا من غير ما أدفع ولا قرش، عارف الحل."),
+    ("hag_sayed", "أنا من غير ما أدفع قرش عارف الحل."),
     ("om_kareem", "مفيش حاجة اسمها كده في بيتي."),
     ("kareem", "ده مش فشل، ده نسخة تجريبية."),
     ("nonna", "طبعاً. وأنا اللي هصلّح الدنيا لوحدي؟"),
@@ -65,7 +65,7 @@ def ass(lines, seg_files, total, path, work):
            "\\t(0,150,\\fscx108\\fscy108\\frz1.2)\\t(150,300,\\fscx100\\fscy100\\frz0)}")
     for i, ((key, line), (a, b)) in enumerate(zip(lines, times)):
         end = total if i == len(lines) - 1 else b
-        rows.append("Dialogue: 0,%s,%s,L,,0,0,0,,{\\an5\\pos(360,250)\\fad(60,0)}%s\n"
+        rows.append("Dialogue: 0,%s,%s,L,,0,0,0,,{\\an5\\pos(360,210)\\fad(60,0)}%s\n"
                     % (_ts(a), _ts(end), cast.name_for(key)))
         rows.append("Dialogue: 0,%s,%s,P,,0,0,0,,{\\an5\\pos(360,430)}%s%s\n"
                     % (_ts(a), _ts(end), pop, line))
