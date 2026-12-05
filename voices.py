@@ -1,0 +1,134 @@
+"""A casting sample: one line per character, each in its proposed voice, labelled on screen.
+Nothing is published and no episode changes until the owner approves."""
+import os
+
+import captions, cast, daily, geminivoice, stills, watermark
+
+SAMPLE = [
+    ("hag_sayed", "أنا من غير ما أدفع قرش عارف الحل."),
+    ("om_kareem", "مفيش حاجة اسمها كده في بيتي."),
+    ("kareem", "ده مش فشل، ده نسخة تجريبية."),
+    ("nonna", "طبعاً. وأنا اللي هصلّح الدنيا لوحدي؟"),
+    ("hanafy", "معلومة مؤكدة مية في المية... تقريباً."),
+    ("abla_sawsan", "أنا سمعت حاجة. وأنا مش هسكت."),
+]
+WORK = "/tmp/voices"
+FADE = 0.2
+
+
+def _ts(x):
+    h = int(x // 3600); m = int((x % 3600) // 60); s = x % 60
+    return "%d:%02d:%05.2f" % (h, m, s)
+
+
+def speak(work):
+    files, models = [], set()
+    for i, (key, line) in enumerate(SAMPLE):
+        d = os.path.join(work, "v%02d" % i)
+        os.makedirs(d, exist_ok=True)
+        path = geminivoice._speak_worker({"text": line, "voice": cast.voice_for(key)}, d)
+        try:
+            models.add(open(os.path.join(d, "tts_model.txt")).read().strip())
+        except Exception:
+            pass
+        files.append(path)
+    if len(models) > 1:
+        raise RuntimeError("mixed tts models: %s" % sorted(models))
+    with open(os.path.join(work, "tts_model.txt"), "w") as f:
+        f.write(models.pop() if models else "")
+    audio = geminivoice._concat_with_gaps(files, work, "narration.mp3")
+    return audio, files
+
+
+def ass(lines, seg_files, total, path, work):
+    captions.ensure_font(work)
+    head = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 720\nPlayResY: 720\nWrapStyle: 2\n\n"
+            "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
+            "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, "
+            "Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding\n"
+            "Style: L,Amiri,74,&H0055E0FF,&H00FFFFFF,&H00101010,&H00000000,1,0,0,0,100,100,0,0,1,7,0,5,40,40,0,1\n"
+            "Style: P,Amiri,96,&H00FFFFFF,&H00FFFFFF,&H00101010,&H00000000,1,0,0,0,100,100,0,0,1,8,0,5,40,40,0,1\n\n"
+            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    times = captions.timeline(seg_files, total)
+    rows = []
+    pop = ("{\\fad(70,50)\\fscx68\\fscy68\\frz-2.5"
+           "\\t(0,150,\\fscx108\\fscy108\\frz1.2)\\t(150,300,\\fscx100\\fscy100\\frz0)}")
+    for i, ((key, line), (a, b)) in enumerate(zip(lines, times)):
+        end = total if i == len(lines) - 1 else b
+        rows.append("Dialogue: 0,%s,%s,L,,0,0,0,,{\\an5\\pos(360,250)\\fad(60,0)}%s\\n"
+                    % (_ts(a), _ts(end), cast.name_for(key)))
+        rows.append("Dialogue: 0,%s,%s,P,,0,0,0,,{\\an5\\pos(360,430)}%s%s\\n"
+                    % (_ts(a), _ts(end), pop, line))
+    open(path, "w", encoding="utf-8").write(head + "".join(rows))
+    return path
+
+
+def narration_cast(segs, workdir, clean=None):
+    """Per-character narration for a full episode: one request per line, in that character's
+    voice, so captions bind to their own audio. Used only when VOICES=on."""
+    files, models = [], set()
+    for i, (voice, text) in enumerate(segs):
+        t = clean(text) if clean else text
+        if not t:
+            continue
+        key = cast.speaker_of(text)
+        d = os.path.join(workdir, "v%03d" % i)
+        os.makedirs(d, exist_ok=True)
+        path = geminivoice._speak_worker({"text": t, "voice": cast.voice_for(key)}, d)
+        try:
+            models.add(open(os.path.join(d, "tts_model.txt")).read().strip())
+        except Exception:
+            pass
+        files.append(path)
+    if len(models) > 1:
+        raise RuntimeError("mixed tts models across lines: %s" % sorted(models))
+    with open(os.path.join(workdir, "tts_model.txt"), "w") as f:
+        f.write(models.pop() if models else "")
+    audio = geminivoice._concat_with_gaps(files, workdir, "narration.mp3")
+    return audio, files
+
+
+def main():
+    os.makedirs(WORK, exist_ok=True)
+    audio, seg_files = speak(WORK)
+    audio = daily.pace_audio(audio, WORK)
+    total = daily.duration(audio)
+    print("audio", round(total, 2), "model", open(os.path.join(WORK, "tts_model.txt")).read().strip(), flush=True)
+
+    pool = stills.pick("casting " + " ".join(l for _, l in SAMPLE), len(SAMPLE), "cast")
+    clips, durs = [], []
+    for i, (key, line) in enumerate(SAMPLE):
+        p = os.path.join(WORK, "beat_%02d.mp4" % i)
+        d = daily.duration(seg_files[i]) + FADE
+        daily.motion_clip(pool[i % len(pool)], d, p, "punch", i)
+        clips.append(p); durs.append(d)
+    args = ["ffmpeg", "-y", "-v", "error"]
+    for c in clips:
+        args += ["-i", c]
+    fc, prev, off = "", "[0:v]", 0.0
+    for i in range(1, len(clips)):
+        off += durs[i - 1] - FADE
+        lab = "[x%d]" % i
+        fc += "%s[%d:v]xfade=transition=fade:duration=%.2f:offset=%.3f%s;" % (prev, i, FADE, off, lab)
+        prev = lab
+    joined = os.path.join(WORK, "beats.mp4")
+    daily.sh(args + ["-filter_complex", fc.rstrip(";"), "-map", prev, "-c:v", "libx264",
+                     "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p", joined])
+
+    a = ass(SAMPLE, seg_files, total, os.path.join(WORK, "cast.ass"), WORK)
+    fonts = os.path.abspath(os.path.join(WORK, captions.FONT_DIR))
+    fc2 = "ass=%s:fontsdir=%s" % (os.path.abspath(a), fonts)
+    wm = watermark.chain(WORK)
+    if wm:
+        fc2 += "," + wm
+    out = os.path.join(WORK, "cast_sample.mp4")
+    daily.sh(["ffmpeg", "-y", "-v", "error", "-i", joined, "-i", audio, "-vf", fc2,
+              "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+              "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-shortest",
+              "-movflags", "+faststart", out], cwd=WORK)
+    print("CAST", out, round(daily.duration(out), 2), "s", flush=True)
+    return out
+
+
+if __name__ == "__main__":
+    main()

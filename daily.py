@@ -377,7 +377,10 @@ def make(ep, n, workdir, gemini_key=""):
     while len(images) < 3:                     # repeat last image so the slideshow still moves
         images.append(images[-1])
     segs = segments(ep, n)
-    if os.environ.get("TTS_ENGINE", "gemini") == "gemini":
+    if os.environ.get("VOICES") == "on":
+        import voices
+        audio, seg_files = voices.narration_cast(segs, workdir, clean)
+    elif os.environ.get("TTS_ENGINE", "gemini") == "gemini":
         try:
             audio, seg_files = geminivoice.narration_gemini(segs, workdir, clean, NARRATOR)
         except Exception as e:
