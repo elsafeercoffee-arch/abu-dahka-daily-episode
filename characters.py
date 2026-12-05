@@ -40,6 +40,13 @@ def block(keys=None, short=False):
 BUDGET = 1150   # the image route slices the prompt, so the cast must never be cut off
 
 
+NO_TEXT = ("No lettering anywhere in the picture: no speech bubbles, no words, no letters, no numbers, "
+           "no captions, no signs, no shop signs, no labels, no writing on walls, phones, screens, "
+           "paper or clothes. The only text in the frame is the caption and the watermark we add "
+           "ourselves. Empty speech bubbles are also forbidden: if a character speaks, show the face, "
+           "not a bubble.")
+
+
 def prompt(scene, text=""):
     """Full image prompt: fixed style, fixed setting, fixed cast, then as much scene as fits."""
     keys = detect(text or scene)
@@ -51,5 +58,5 @@ def prompt(scene, text=""):
     while len(base) > BUDGET - 60 and len(keys) > 1:
         keys = keys[:-1]
         base = "%s%s. %s" % (head, SETTING, block(keys, short=True))
-    room = max(0, BUDGET - len(base) - 2)
-    return (base + " " + scene[:room]).strip()
+    room = max(0, BUDGET - len(base) - 2 - len(NO_TEXT))
+    return (base + " " + scene[:room] + " " + NO_TEXT).strip()
