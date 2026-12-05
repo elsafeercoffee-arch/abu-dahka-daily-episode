@@ -160,13 +160,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 MOTION = r"{\fad(150,110)\fscx93\fscy93\t(0,220,\fscx100\fscy100)}"
 
 
-def build_ass(segs, seg_files, paced_total, out_path, font=FONT_NAME):
-    """Write the .ass next to the video. segs is [(voice, text)] as spoken."""
+def build_ass(segs, seg_files, paced_total, out_path, font=FONT_NAME, whole=()):
+    """Write the .ass next to the video. segs is [(voice, text)] as spoken.
+    whole: segment indexes that stay on screen in one piece from their first frame (a hook that
+    has to be readable with the sound off, before the voice has finished saying it)."""
     times = timeline(seg_files, paced_total)
     events = []
     for i, (start, end) in enumerate(times):
         if i >= len(segs):
             break
+        if i in whole:
+            events.append((start, end + TAIL, wrap2(segs[i][1])))
+            continue
         parts = chunks(segs[i][1])
         if not parts:
             continue
