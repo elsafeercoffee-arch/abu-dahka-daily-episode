@@ -1,7 +1,6 @@
 name: joke-clips
 on:
   schedule:
-    - cron: "*/5 * * * *"   # TEMP probe: proving GitHub delivers schedule events to this workflow
     - cron: "0 8 * * *"     # 10:00 Cairo (fresh allowance)
     - cron: "30 10 * * *"   # 12:30 Cairo
     - cron: "30 13 * * *"   # 15:30 Cairo
