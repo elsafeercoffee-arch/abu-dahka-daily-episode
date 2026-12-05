@@ -131,3 +131,13 @@ Every key 1-14 is dry on `gemini-3.1-flash-tts-preview` (the worker returns 503 
 Promo request count, for the record: 5 lines, all narrator voice, so one grouped block would be 1 request — but promo.py speaks one request per line on purpose, because five short lines in one request forces the per-line split to be guessed from silence, and that is the drift that made the text disagree with the voice. Do not "optimise" this without solving the split.
 
 Episode: `daily.yml` now sets `VOICES: "on"`, so the 20:20 run builds the cast episode by itself and fails closed (no half-cast publish). A render-only proof run 47506972973 succeeded at 11:58 with a single voice: 3:19, and it measured **-21.6 LUFS / -5.1 dBTP**, which is why the owner called the audio quiet. The loudness chain takes it to -14.
+
+## Dec 5 12:45: cast episode is 7 requests, and one slot went silent
+
+**Cast episode = 7 voice requests**, validated on a live writer test: one narrator block for the opening hook and title, then six character scenes (الحاج سيد 3 lines, أم كريم 3, كريم 3, نونة 2, حنفي 2, أبلة سوسن 2 — 17 lines, 426 words). `CAST_MAX` is 7 and the writer refuses anything with more switches and asks again.
+
+Two things made that work, do not undo them: the six-scene skeleton is stated in `CAST_HEAD` as the script's structure (not as advice), and `daily.cast_segments()` gives an unlabelled line to the character before it, not to the narrator. Without the second fix the model's follow-on paragraphs were being read by the narrator and every count came out wrong.
+
+With the 11-request day the split is: cast 7 + 4 clips, or single narrator 1 + 5 clips and 5 spare for a promo.
+
+**The 12:30 clip slot produced no run at all** on Dec 5 (nothing between 10:30Z and 10:45Z; newest run was the 11:58 episode). The jokes worker does carry `35 10,13,16,18 * * *` UTC, so either the cron did not fire or its GitHub dispatch failed. Fix before relying on it: log the HTTP status of the dispatch call in the jokes worker, so the next silent slot is diagnosable in one read. The 10:00 slot only posted because it was dispatched by hand.
