@@ -392,7 +392,13 @@ def make(ep, n, workdir, gemini_key=""):
     out = os.path.join(workdir, "episode.mp4")
     hook_sec = duration(seg_files[0]) if (seg_files and hook_line(ep)) else 0
     json.dump({"hook_sec": round(hook_sec, 2)}, open(os.path.join(workdir, "hook.json"), "w"))
-    return build(images, audio, segs, seg_files, out, workdir)
+    v = build(images, audio, segs, seg_files, out, workdir)
+    try:
+        import loudness
+        loudness.finish(v)          # same level as the clips and the promo
+    except Exception as e:
+        print("loudness skipped:", str(e)[:160], flush=True)
+    return v
 
 
 

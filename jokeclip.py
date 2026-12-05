@@ -303,6 +303,11 @@ def main():
         cw = os.path.join(work, f"c{i}")
         out = os.path.join(outdir, f"joke_{i:02d}.mp4")
         render_clip(j, a, out, cw)
+        try:
+            import loudness
+            loudness.finish(out)
+        except Exception as e:
+            print("loudness skipped:", str(e)[:160], flush=True)
         ok, why, info = joke_gate(out, j, os.path.join(cw, "joke.ass"), model)
         print("GATE", out, ok, why, info.get("match"), info.get("max_gap"), flush=True)
         if not ok:

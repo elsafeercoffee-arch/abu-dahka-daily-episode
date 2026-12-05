@@ -122,6 +122,11 @@ def main():
               "-vf", fc, "-map", "0:v", "-map", "1:a", "-c:v", "libx264", "-preset", "veryfast",
               "-crf", "23", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k",
               "-shortest", "-movflags", "+faststart", out], cwd=work)
+    try:
+        import loudness
+        loudness.finish(out)
+    except Exception as e:
+        print("loudness skipped:", str(e)[:160], flush=True)
     print("PROMO", out, round(daily.duration(out), 2), "s", flush=True)
     try:
         t = daily.stt_file(out, work)
