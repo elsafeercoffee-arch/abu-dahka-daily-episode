@@ -140,11 +140,19 @@ def split_joke(joke):
 
 
 def _wrap(text, width=26):
-    """Even rows: the words split across the fewest rows that fit the width, so a row never
-    ends up holding one leftover word (an orphan like «يا دكتور» alone on a line)."""
+    """Even rows, with the quote kept whole: a row never ends right after a «, so a spoken
+    phrase like «يا دكتور» is never cut in two across lines. Rows are balanced so no line is
+    left holding one leftover word."""
     words = text.split()
     if not words:
         return []
+    # a break is forbidden between a word that opens a quote and the two words after it
+    glue = [False] * len(words)
+    for i, w in enumerate(words):
+        if "«" in w and "»" not in w:
+            for j in (i, i + 1):
+                if j + 1 < len(words):
+                    glue[j] = True
     total = len(" ".join(words))
     n = max(1, -(-total // width))
     if n == 1:
@@ -153,9 +161,16 @@ def _wrap(text, width=26):
     left = len(words)
     for r in range(n):
         take = -(-left // (n - r))
+        take = max(1, take)
+        while i + take < len(words) and glue[i + take - 1]:
+            take += 1                      # never cut inside an opened quote
+        if i + take >= len(words):
+            take = len(words) - i
         rows.append(" ".join(words[i:i + take]))
         i += take
         left -= take
+        if i >= len(words):
+            break
     return [r for r in rows if r]
 
 
@@ -241,6 +256,12 @@ def joke_ass(joke, total, out_path, font=captions.FONT_NAME, tail=0.0):
     wins = _windows(chars, float(total), tail=float(tail or 0.0))
     head = captions.HEADER.replace("Style: Cap,{font},46", "Style: Cap,{font},%d" % JOKE_FONT)
     head = head.format(font=font) if "{font}" in head else head
+    # the punchline gets its own style: one colour for the whole page, every clip
+    for ln in head.splitlines():
+        if ln.startswith("Style: Cap,"):
+            head = head.replace(ln, ln.replace("Style: Cap,", "Style: Punch,", 1)
+                                .replace("&H00FFFFFF", "&H0033DDFF", 1), 1)
+            break
     with open(out_path, "w", encoding="utf-8") as f:
         f.write(head)
         f.write("\n[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
@@ -249,9 +270,9 @@ def joke_ass(joke, total, out_path, font=captions.FONT_NAME, tail=0.0):
             n = len(page)
             for j, row in enumerate(page):
                 y = JOKE_BOTTOM - (n - 1 - j) * JOKE_LINE_H
-                colour = "\\1c&H33DDFF&" if is_punch[k] else ""
-                f.write("Dialogue: 0,%s,%s,Cap,,0,0,0,,{\\an2\\pos(360,%d)%s}%s\n"
-                        % (t(a), t(b), y, colour, row))
+                style = "Punch" if is_punch[k] else "Cap"
+                f.write("Dialogue: 0,%s,%s,%s,,0,0,0,,{\\an2\\pos(360,%d)}%s\n"
+                        % (t(a), t(b), style, y, row))
     return out_path
 
 
