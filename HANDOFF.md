@@ -164,7 +164,7 @@ If that run fails anyway, the guard refuses and nothing posts. That is the corre
 
 Owner saw it at 20s on the episode, and it was the renderer, not the content. Two causes, both fixed in `captions.py`:
 
-1. A two-line caption was one ASS event with an opaque box (`BorderStyle=3`). libass sizes that box from the font's metrics and NotoNaskhArabic's descenders fall outside it, so the bottom of the second line was cut. Tested two ways: more box padding (Outline 22) still clipped. The renderer now uses `BorderStyle=1` — heavy outline plus a small shadow, no box — which cannot clip. Style line: `...,1,10,2,2,34,34,88,1`.
+1. A two-line caption was one ASS event with an opaque box (`BorderStyle=3`). libass sizes that box from the font's metrics and NotoNaskhArabic's descenders fall outside it, so the bottom of the second line was cut. Tested two ways: more box padding (Outline 22) still clipped. The renderer now uses `BorderStyle=1` — heavy outline plus a small shadow, no box — which cannot clip. Style line: `...,1,6,2,2,34,34,88,1`. (Outline was 10 first; at font 46 that ate the gaps between words, so it is 6. Do not raise it back without looking at the frame.)
 2. Each caption line is now its own event with `\an2\pos(360,y)`, stacked on a real 74px line height (`CAP_LINE_H`), lowest line at `CAP_BOTTOM = 636`. The box no longer has to guess a block height, and there is a clear margin under the last line.
 
 Proof: rendered a test frame from `captions.build_ass` on a flat background and looked at it — both lines complete, descenders intact, nothing touching the bottom edge. Anyone changing this should re-render that frame and look before shipping.
