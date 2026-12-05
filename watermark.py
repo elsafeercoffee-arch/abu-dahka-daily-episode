@@ -4,7 +4,7 @@ from the burned captions, which sit at the bottom centre."""
 import os
 import captions
 
-TEXT = "@mros_official"
+TEXT = "@ai_architct"
 FONTS = ["Amiri-Regular.ttf", "NotoNaskhArabic[wght].ttf"]
 
 
