@@ -18,7 +18,7 @@ Approved model: `gemini-3.1-flash-tts-preview`.
 
 ## Scheduling: GitHub never fires this workflow, our crons do
 
-`joke.yml` has had valid crons on `main` since Dec 4 23:02Z and has **never** received a single schedule event. Proven today: no event at 08:00Z for the 10:00 slot, and a `*/5` probe cron pushed at 08:21Z produced nothing through 08:28Z. `daily.yml`'s own schedule does fire in the same repo, so this is specific to the clip workflow. The probe was removed (c613783) because it would have burned ~290 runs a day.
+`joke.yml` has had valid crons on `main` since Dec 4 23:02Z and has **never** received a single schedule event. Proven today: no event at 08:00Z for the 10:00 slot, and a `*/5` probe cron pushed at 08:21Z produced nothing through 08:28Z. `daily.yml`'s own schedule does fire in the same repo, so this is specific to the clip workflow. The probe was removed (c013783) because it would have burned ~290 runs a day.
 
 So the slots are dispatched by our own workers:
 - `abu-dahka-bot` cron `5 3,7,8,12 * * *` UTC. Hour 8 (10:05 Cairo) POSTs to `joke.yml/dispatches`. Endpoint `/jcdispatch` (header `x-image-secret`) does the same by hand.
