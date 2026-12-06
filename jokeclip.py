@@ -502,8 +502,9 @@ def render_clip(joke, audio, out, workdir):
                     "-c:a", "aac", "-b:a", "128k", out], check=True)
     # the one audio finish every published file gets (about -14 LUFS, -1 dB peak, clarity)
     try:
+        import phonesafe
         import loudness
-        loudness.finish(out)
+        out = phonesafe.ensure(out)
     except Exception as e:
         print("loudness skipped:", str(e)[:160], flush=True)
     return out

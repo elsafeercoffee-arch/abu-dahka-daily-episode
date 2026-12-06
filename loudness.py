@@ -47,7 +47,8 @@ def finish(path, report=True):
                     m["input_lra"], m["input_thresh"], m["target_offset"], LIMIT))
         tmp = path + ".loud.mp4"
         subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", path, "-c:v", "copy", "-af", chain,
-                        "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", tmp], check=True)
+                        "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+                        "-movflags", "+faststart", tmp], check=True)
         if not os.path.exists(tmp) or os.path.getsize(tmp) < 1000:
             raise RuntimeError("empty output")
         os.replace(tmp, path)

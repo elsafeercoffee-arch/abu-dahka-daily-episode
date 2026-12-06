@@ -440,8 +440,10 @@ def make(ep, n, workdir, gemini_key=""):
     json.dump({"hook_sec": round(hook_sec, 2)}, open(os.path.join(workdir, "hook.json"), "w"))
     v = build(images, audio, segs, seg_files, out, workdir)
     try:
+        import phonesafe
         import loudness
         loudness.finish(v)          # same level as the clips and the promo
+        v = phonesafe.ensure(v)
     except Exception as e:
         print("loudness skipped:", str(e)[:160], flush=True)
     return v

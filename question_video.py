@@ -77,8 +77,9 @@ def build(question, work=WORK, hold=1.8, seed="q"):
               "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-shortest",
               "-movflags", "+faststart", out], cwd=work)
     try:
+        import phonesafe
         import loudness
-        loudness.finish(out)
+        out = phonesafe.ensure(out)
     except Exception as e:
         print("loudness skipped:", str(e)[:120], flush=True)
     cok, cnote = daily.captions_ok(work, segs, out)

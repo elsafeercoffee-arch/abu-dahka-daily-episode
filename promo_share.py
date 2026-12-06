@@ -154,8 +154,9 @@ def main():
               "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "96k", "-shortest",
               "-movflags", "+faststart", out], cwd=WORK)
     try:
+        import phonesafe
         import loudness
-        loudness.finish(out)
+        out = phonesafe.ensure(out)
     except Exception as e:
         print("loudness skipped:", str(e)[:120], flush=True)
 
