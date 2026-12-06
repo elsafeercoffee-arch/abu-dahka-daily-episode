@@ -162,6 +162,16 @@ def _forbidden_block(jokes):
             "القفلة (دي نكت اتقالت على القناة قريب جداً):\n" + "\n".join("- " + j[:110] for j in jokes))
 
 
+WORDS_PER_SEC = 1.15      # measured from the stored clips: 1.5-1.7 words/s of speech, 1.08 worst
+LEAD_SEC = 1.2            # the opening beat before the first word
+
+
+def estimate_seconds(joke):
+    """How long the clip will probably run, from the word count alone. Pessimistic on purpose:
+    a candidate that cannot fit the 10-25 s window must not cost a TTS request."""
+    return len(joke.split()) / WORDS_PER_SEC + LEAD_SEC
+
+
 def gen_candidates(n=6, models=None):
     """Up to n written candidates, each with a different seed, all text gates run on each one
     before anything is spoken. Returns (joke, seed_label) for the first that passes."""
@@ -183,6 +193,13 @@ def gen_candidates(n=6, models=None):
         words = len(joke.split())
         if not (14 <= words <= 32):
             print("attempt %d seed=%s FAIL length %d words" % (i + 1, seed_label, words), flush=True)
+            continue
+        est = estimate_seconds(joke)
+        if est > 25.0:
+            # a TTS request is the expensive part: a script that cannot fit 10-25 s is refused
+            # before it is spoken, not after
+            print("attempt %d seed=%s FAIL estimated %.1fs for %d words (10-25 s window)"
+                  % (i + 1, seed_label, est, words), flush=True)
             continue
         fok, fwhy = fusha.check(joke, label="النكتة")
         if not fok:

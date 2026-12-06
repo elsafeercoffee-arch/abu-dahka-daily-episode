@@ -444,6 +444,24 @@ def joke_ass(joke, total, out_path, font=captions.FONT_NAME, tail=0.0, plates=No
     return out_path
 
 
+def trim_silence(audio, workdir):
+    """Dead air, not performance.
+
+    The TTS leaves a long lead-in and gaps between sentences, and a clip that is mostly silence
+    still fails the 10-25 s format. This cuts leading and trailing silence and pulls internal
+    pauses longer than about 0.4 s back to that. The words themselves are never touched and the
+    voice is never sped up: the timing is the joke."""
+    before = dur(audio)
+    out = os.path.join(workdir, "trimmed.m4a")
+    af = ("silenceremove=start_periods=1:start_duration=0.05:start_threshold=-45dB:"
+          "stop_periods=-1:stop_duration=0.40:stop_threshold=-45dB")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", audio, "-af", af,
+                    "-c:a", "aac", "-b:a", "192k", out], check=True)
+    after = dur(out)
+    print("silence: %.2fs -> %.2fs" % (before, after), flush=True)
+    return out if after < before - 0.05 else audio
+
+
 def render_clip(joke, audio, out, workdir):
     os.makedirs(workdir, exist_ok=True)
     img = os.path.join(workdir, "img.png")
@@ -456,6 +474,7 @@ def render_clip(joke, audio, out, workdir):
             if not stills.copy_to(joke, img):
                 raise RuntimeError("no image")
             print("  still fallback used for the joke image", flush=True)
+    audio = trim_silence(audio, workdir)
     total = dur(audio)
     # the punchline has to stay on screen after the last word: the speech gets a short tail of
     # silence so the last page can be read without hurrying, and the clip clears the 10s floor
