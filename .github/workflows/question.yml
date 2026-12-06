@@ -1,0 +1,50 @@
+name: question-of-day
+# Fired by the clock worker (abu-dahka-question-clock) at 08:30 Cairo, the same way the joke
+# slots and the episode are fired. No GitHub schedule on purpose: GitHub's cron fired late.
+on:
+  workflow_dispatch:
+    inputs:
+      dry:
+        description: "build the video and stop, post nothing"
+        default: "no"
+      force:
+        description: "post even if today already posted (owner testing)"
+        default: "no"
+permissions:
+  contents: write
+
+concurrency:
+  group: question-of-day
+  cancel-in-progress: false
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, post and verify the question video
+        id: run
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          CHANNEL: "-1005761879850"
+          DRY: ${{ inputs.dry }}
+          FORCE: ${{ inputs.force }}
+        run: python3 question_of_day.py
+      - name: Tell the owner if it failed
+        if: failure()
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          OWNER_ID: ${{ secrets.OWNER_ID }}
+        run: |
+          python3 notify_fail.py question "${{ steps.run.outcome }}" "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+      - name: Save the used-question state
+        if: always()
+        run: |
+          git config user.name "question-bot"
+          git config user.email "question-bot@users.noreply.github.com"
+          find . -name '__pycache__' -type d -prune -exec rm -rf {} + || true
+          find . -name '*.pyc' -delete || true
+          git add -A questions_state.json || true
+          git diff --cached --quiet || (git commit -m "question state" && (git pull --rebase --autostash origin main && git push || (sleep 5 && git pull --rebase --autostash origin main && git push) || true))
