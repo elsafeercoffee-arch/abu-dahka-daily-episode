@@ -49,6 +49,14 @@ def record_vision_reject(path, note, limit=3):
     log says which still was rejected, what the model read on it and what replaced it, and after
     `limit` rejections the still joins the unusable list so the picker stops offering it."""
     import time as _t
+    # only library stills are counted: a freshly generated picture lives at a temp path like
+    # img.png and would pile every rejection onto one meaningless name
+    try:
+        if os.path.dirname(os.path.abspath(path)) != os.path.abspath(DIR):
+            print("  (generated image, not counted against the library)", flush=True)
+            return {"count": 0, "skipped": True}
+    except Exception:
+        pass
     m = _manifest()
     name = os.path.basename(path)
     rej = m.setdefault("vision_rejections", {})
