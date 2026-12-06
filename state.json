@@ -12,7 +12,8 @@
   "date": "2026-12-06",
   "stages": [
    "render",
-   "video"
+   "video",
+   "script"
   ]
  }
 }
