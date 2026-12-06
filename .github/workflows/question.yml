@@ -22,13 +22,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Fonts
+        run: |
+          mkdir -p fonts
+          curl -fsSL -o "fonts/NotoNaskhArabic[wght].ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/notonaskharabic/NotoNaskhArabic%5Bwght%5D.ttf" || true
+          curl -fsSL -o "fonts/Amiri-Regular.ttf" "https://raw.githubusercontent.com/google/fonts/main/ofl/amiri/Amiri-Regular.ttf" || true
+          ls -l fonts
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+      - name: Check ffmpeg can burn subtitles and the watermark
+        run: |
+          ffmpeg -hide_banner -filters | grep -q " ass " || (echo "no libass" && exit 1)
+          ffmpeg -hide_banner -filters | grep -q drawtext || (echo "no drawtext" && exit 1)
       - name: Build, post and verify the question video
         id: run
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
+          IMAGE_SECRET: ${{ secrets.IMAGE_SECRET }}
+          TTS_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/tts
+          FONTS_SRC: fonts
           CHANNEL: "-1005761879850"
+          OWNER_ID: "6062657045"
           DRY: ${{ inputs.dry }}
           FORCE: ${{ inputs.force }}
         run: python3 question_of_day.py
