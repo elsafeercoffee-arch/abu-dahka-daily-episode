@@ -43,6 +43,7 @@ jobs:
           GEMINI_API_KEY_2: ${{ secrets.GEMINI_API_KEY_2 }}
           IMAGE_SECRET: ${{ secrets.IMAGE_SECRET }}
           IMAGE_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/image
+          VISION_URL: https://abu-dahka-question-clock.elsafeercoffee.workers.dev/vision
           TTS_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/tts
           CHANNEL: "-1005761879850"   # the channel id, stable even when the username changes
           OWNER_ID: "6062657045"

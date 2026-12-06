@@ -474,6 +474,23 @@ def render_clip(joke, audio, out, workdir):
             if not stills.copy_to(joke, img):
                 raise RuntimeError("no image")
             print("  still fallback used for the joke image", flush=True)
+    # the same rule the episode obeys: no drawn lettering in the artwork. Post 74 went out with
+    # the word "Canvas" on a wall poster, exactly the defect post 66 had.
+    try:
+        import stillcheck
+        _ok, _note = stillcheck.check(img)
+        if _ok is False:
+            print("  image carries lettering (%s): swapping for a cleared library still" % _note,
+                  flush=True)
+            stills.copy_to(joke, img, seed="nolettering")
+            _ok2, _note2 = stillcheck.check(img)
+            print("  after swap:", _ok2, _note2, flush=True)
+            if _ok2 is False:
+                raise RuntimeError("no clean still for this joke: " + str(_note2))
+    except RuntimeError:
+        raise
+    except Exception as e:
+        print("  still gate skipped:", str(e)[:120], flush=True)
     audio = trim_silence(audio, workdir)
     total = dur(audio)
     # the punchline has to stay on screen after the last word: the speech gets a short tail of
