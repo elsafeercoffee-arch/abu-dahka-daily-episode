@@ -136,5 +136,12 @@
   "still_05.png",
   "still_07.png",
   "still_13.png"
- ]
+ ],
+ "vision_rejections": {
+  "img.png": {
+   "count": 2,
+   "last_note": "lettering: speech bubble",
+   "last_at": "2026-12-06 08:40"
+  }
+ }
 }
