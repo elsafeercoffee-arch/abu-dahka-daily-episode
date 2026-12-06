@@ -1,5 +1,5 @@
 {
- "last_slot": "2026-12-06-1230",
+ "last_slot": "2026-12-06-1530",
  "days": {
   "2026-12-05": [
    {
@@ -56,6 +56,15 @@
     "max_gap": 0.0,
     "message_id": 75,
     "link": "https://t.me/ai_architct/75"
+   },
+   {
+    "at": "13:32",
+    "joke": "واحد سأل جاره: إنت بتشغل مكنسة الصبح بدري ليه؟ قال له: عشان أصحّي المكنسة اللي عندك.",
+    "model": "gemini-3.1-flash-tts-preview",
+    "match": 0.73,
+    "max_gap": 0.0,
+    "message_id": 76,
+    "link": "https://t.me/ai_architct/76"
    }
   ]
  }
