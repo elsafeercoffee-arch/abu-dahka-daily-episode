@@ -84,6 +84,17 @@ def episode_message(stage, url):
     return "\n".join(lines)
 
 
+def question_message(stage, url):
+    """The question slot has its own words. It must never borrow the episode's: a failed test of
+    the question told the owner the episode had not gone out, and the episode was fine."""
+    head = ("سؤال اليوم ما نزلش." if stage == "run"
+            else "سؤال اليوم ما نزلش. وقفت قبل ما تصرف أي حاجة.")
+    lines = [head, "الفيديو لسه ينفع ينزل النهاردة لو المشكلة اتحلت، والسؤال الجاي بكرة ٨:٣٠ الصبح."]
+    if url:
+        lines.append("اللوج: " + url)
+    return "\n".join(lines)
+
+
 def joke_message(stage, url):
     now = cairo_now()
     head = ("نكتة %s ما نزلتش." % nearest_slot(now) if stage == "run"
@@ -100,7 +111,12 @@ def main(argv):
     kind = argv[0] if argv else "episode"
     stage = argv[1] if len(argv) > 1 else "setup"
     url = argv[2] if len(argv) > 2 else ""
-    text = joke_message(stage, url) if kind == "joke" else episode_message(stage, url)
+    if kind == "joke":
+        text = joke_message(stage, url)
+    elif kind == "question":
+        text = question_message(stage, url)
+    else:
+        text = episode_message(stage, url)
     if dry:
         print(text)
         return 0

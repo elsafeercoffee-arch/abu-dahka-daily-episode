@@ -49,7 +49,9 @@ jobs:
           FORCE: ${{ inputs.force }}
         run: python3 question_of_day.py
       - name: Tell the owner if it failed
-        if: failure()
+        # only when the question genuinely did not go out: a dry run or a test that failed before
+        # posting must never page him
+        if: ${{ failure() && inputs.dry != 'yes' }}
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           OWNER_ID: ${{ secrets.OWNER_ID }}
