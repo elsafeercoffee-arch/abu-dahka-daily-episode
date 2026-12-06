@@ -52,10 +52,38 @@ def take(consume=True):
     return None
 
 
+SLOT_CLEAR_MIN = 20       # minutes a slot post needs before a refill may start
+
+
+def _minutes_since_last_slot():
+    """How long ago the newest slot posted, in minutes, or None when nothing is recorded.
+
+    A refill that starts right after a slot hands the writer the joke that just aired, and it
+    echoes the opening instead of moving away from it. Twenty minutes is the quiet window."""
+    import datetime as _dt
+    try:
+        st = json.load(open("jokes_state.json", encoding="utf-8"))
+        days = st.get("days") or {}
+        if not days:
+            return None
+        day = sorted(days)[-1]
+        at = (days[day][-1].get("at") or "").strip()
+        hh, mm = [int(x) for x in at.split(":")[:2]]
+        when = _dt.datetime.strptime(day, "%Y-%m-%d").replace(hour=hh, minute=mm)
+        return (_dt.datetime.utcnow() - when).total_seconds() / 60.0
+    except Exception:
+        return None
+
+
 def build(n=1, work="/tmp/jokebackup"):
     """Render up to n backup clips. One TTS request per clip, and only a clip that passes the
     gate is kept. Never called during a slot: this runs when the allowance is free."""
     import joke_daily as jd
+    gap = _minutes_since_last_slot()
+    if gap is not None and gap < SLOT_CLEAR_MIN:
+        print("REFILL HELD: a slot posted %.0f min ago, the writer would echo it "
+              "(wait %d min)" % (gap, SLOT_CLEAR_MIN), flush=True)
+        return []
     os.makedirs(BACKUP_DIR, exist_ok=True)
     made = []
     for i in range(n):

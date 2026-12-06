@@ -630,14 +630,19 @@ def _call(prompt, json_mode=False):
             headers={"Content-Type": "application/json", "x-goog-api-key": KEY})
         try:
             with urllib.request.urlopen(req, timeout=75) as r:
-                return json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
+                text = json.load(r)["candidates"][0]["content"]["parts"][0]["text"]
+                print("model", m, "ok", flush=True)
+                return text
         except urllib.error.HTTPError as e:
             last = e
-            print("model", m, "failed", e.code)
-            if e.code not in (429, 500, 503): break
+            print("model", m, "failed", e.code, flush=True)
+            # a bad key or a malformed request will fail on every model; anything else (quota,
+            # a retired name, a 5xx, a timeout) is worth trying on the next one
+            if e.code in (400, 401, 403):
+                break
         except Exception as e:
             last = e
-            print("model", m, "failed", str(e)[:120])
+            print("model", m, "failed", str(e)[:120], flush=True)
     raise last if last else RuntimeError("no model")
 
 def gemini(prompt):

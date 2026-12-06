@@ -106,12 +106,33 @@ def load_json(p, default):
         return default
 
 
+def _older_jokes(n=6):
+    """The last few jokes that aired, minus the newest two.
+
+    The writer echoes whatever it is shown, and the refill runs minutes after a slot, so the
+    joke that just went out must never be in the list it is told to avoid: it copies the opening
+    instead of moving away from it. Only jokes older than the newest two are offered."""
+    import aired as _a
+    rows = [t for t, _w in _a.history() if t]
+    newest = []
+    try:
+        st = _a._read(_a.STATE, {})
+        days = st.get("days") or {}
+        for day in sorted(days)[-1:]:
+            newest += [e.get("joke") for e in days[day] if e.get("joke")]
+        newest += [r.get("joke") for r in _a._read(_a.AIRED, {}).get("jokes", []) if r.get("joke")]
+    except Exception:
+        pass
+    recent = [j for j in newest][-2:]
+    older = [t for t in rows if t not in recent]
+    return older[-n:]
+
+
 def gen_joke():
     # the writer kept opening with a doctor; tell it what has already aired so it moves on
     banned = ""
     try:
-        import aired as _a
-        seen = [t for t, _w in _a.history()][-6:]
+        seen = _older_jokes(6)
         if seen:
             banned = ("\n\nممنوع تكرار الموقف أو البداية دي، دي نكت اتقالت خلاص على القناة: "
                       + " | ".join(x[:60] for x in seen))
