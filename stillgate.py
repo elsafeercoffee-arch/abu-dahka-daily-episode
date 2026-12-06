@@ -30,6 +30,12 @@ def gate(images, pool=()):
             unknown += 1
             print("  still %d: vision could not check (%s)" % (i, note), flush=True)
             continue
+        try:
+            _e = stills.record_vision_reject(p, note)
+            print("  rejected %s [%s] (rejections: %d)"
+                  % (os.path.basename(p), note, _e.get("count", 0)), flush=True)
+        except Exception as _ex:
+            print("  could not record the rejection:", str(_ex)[:100], flush=True)
         replacement = None
         for cand in stills.library():
             if os.path.abspath(cand) in tried:

@@ -42,6 +42,33 @@ def library():
     return files
 
 
+def record_vision_reject(path, note, limit=3):
+    """A still the vision gate keeps rejecting leaves the library.
+
+    The gate can substitute, but substituting every night for the same picture hides the drift: the
+    log says which still was rejected, what the model read on it and what replaced it, and after
+    `limit` rejections the still joins the unusable list so the picker stops offering it."""
+    import time as _t
+    m = _manifest()
+    name = os.path.basename(path)
+    rej = m.setdefault("vision_rejections", {})
+    e = rej.get(name) or {"count": 0}
+    e["count"] = int(e.get("count", 0)) + 1
+    e["last_note"] = str(note)[:140]
+    e["last_at"] = _t.strftime("%Y-%m-%d %H:%M")
+    rej[name] = e
+    if e["count"] >= limit:
+        bad = set(m.get("unusable") or [])
+        bad.add(name)
+        m["unusable"] = sorted(bad)
+    try:
+        json.dump(m, open(os.path.join(DIR, "manifest.json"), "w", encoding="utf-8"),
+                  ensure_ascii=False, indent=1)
+    except Exception as exc:
+        print("  could not write the still manifest:", str(exc)[:100], flush=True)
+    return e
+
+
 def pick(text, n, seed=""):
     """n distinct stills, chosen deterministically from the text so a given script always
     gets the same look and different episodes get different ones."""

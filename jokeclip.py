@@ -482,7 +482,14 @@ def render_clip(joke, audio, out, workdir):
         if _ok is False:
             print("  image carries lettering (%s): swapping for a cleared library still" % _note,
                   flush=True)
+            try:
+                _e = stills.record_vision_reject(img, _note)
+                print("  rejected %s [%s] (rejections: %d)"
+                      % (os.path.basename(img), _note, _e.get("count", 0)), flush=True)
+            except Exception as _ex:
+                print("  could not record the rejection:", str(_ex)[:100], flush=True)
             stills.copy_to(joke, img, seed="nolettering")
+            print("  replacement:", os.path.basename(img), flush=True)
             _ok2, _note2 = stillcheck.check(img)
             print("  after swap:", _ok2, _note2, flush=True)
             if _ok2 is False:
