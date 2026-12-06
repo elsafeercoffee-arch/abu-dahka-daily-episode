@@ -12,7 +12,9 @@ import os
 import urllib.request
 
 WORKER = os.environ.get("VISION_URL", "")          # e.g. https://abu-dahka-bot.<acct>.workers.dev/vision
-SECRET = os.environ.get("IMAGE_SECRET", "")
+# the route accepts the bot token or its own IMAGE_SECRET; the repo's IMAGE_SECRET belongs to the
+# image endpoint and is a different value, so it is not in this chain
+SECRET = (os.environ.get("VISION_SECRET") or os.environ.get("TELEGRAM_BOT_TOKEN") or "")
 PROMPT = ("You are checking one cartoon still before it is used in an animation. Answer with "
           'JSON only: {"lettering": true|false, "where": "short note"}.\n\n'
           "lettering is TRUE only when the picture contains writing a viewer would notice and try to "

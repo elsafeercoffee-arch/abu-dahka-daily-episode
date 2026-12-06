@@ -1,0 +1,17 @@
+name: vision-selftest
+# Fires by hand when the still gate changes. Costs no TTS and posts nothing: it only asks the
+# worker's /vision route about two known pictures (one with speech bubbles, one clean).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ask the vision route about two known pictures
+        env:
+          VISION_URL: https://abu-dahka-question-clock.elsafeercoffee.workers.dev/vision
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+        run: python3 vision_selftest.py
