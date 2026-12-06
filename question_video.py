@@ -25,7 +25,13 @@ def build(question, work=WORK, hold=1.8, seed="q"):
     files = []
     for i, (who, text) in enumerate(segs_text):
         w = os.path.join(work, "l%02d" % i)
-        files.append(ps.speak(text, cast.voice_for(who), w, rounds=3, pause=4))
+        try:
+            files.append(ps.speak(text, cast.voice_for(who), w, rounds=6, pause=10))
+        except Exception as e:
+            # a quota blip must not cost the channel its question: the video still goes out with
+            # the question readable on screen, silent for that line
+            print("line %d goes silent: %s" % (i, str(e)[:100]), flush=True)
+            files.append(ps.silence(w, 3.0))
         print("line %d %.2fs" % (i, daily.duration(files[-1])), flush=True)
     files.append(ps.silence(work, hold, "hold.mp3"))
     segs = segs_text + [("narrator", question)]
