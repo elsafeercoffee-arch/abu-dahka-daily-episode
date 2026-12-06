@@ -1,4 +1,9 @@
-"""«سؤال اليوم» as a standing slot: build the video, post it, verify it on the live channel.
+"""«سؤال اليوم» as a TEXT post — the owner's explicit exception to the video-only rule.
+
+Owner, Dec 6: the 08:30 question goes out as text, not video. So this file never touches TTS,
+stills or ffmpeg: it picks the next unused question, posts the caption with the share button,
+and verifies on the live channel that the post is there, is text, carries the caption and the
+button. The rule for every other slot (jokes, the episode, the promo) stays video only.
 
 Run from the question.yml workflow, which the clock worker fires at 08:30 Cairo. It is
 idempotent per Cairo day: a second run the same day does nothing. No repeats: every question
@@ -12,11 +17,12 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-
-import daily
-import question_video
+# nothing from the video stack is imported here: this slot is text, and it must not need ffmpeg,
+# fonts, stills or TTS to exist
+CAIRO = ZoneInfo("Africa/Cairo")
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 POOL = os.path.join(HERE, "questions_pool.json")
@@ -60,8 +66,8 @@ def share_markup(text):
 
 
 def verify(post_id, caption):
-    """Read the live channel page: the post is there, it is a video, the caption is right, the
-    button is on it. Returns (ok, note)."""
+    """Read the live channel page: the post is there, it is text (not a video), the caption is
+    right, the button is on it. Returns (ok, note)."""
     url = "https://t.me/s/" + USERNAME
     req = urllib.request.Request(url, headers={"user-agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=60) as r:
@@ -77,16 +83,16 @@ def verify(post_id, caption):
     norm = lambda s: re.sub(r"\s+", " ", s).strip()
     if norm(caption) not in norm(txt):
         return False, "caption on the page does not match"
-    if "tgme_widget_message_video" not in body:
-        return False, "the post is not a video"
+    if "tgme_widget_message_video" in body:
+        return False, "the post came out as a video, not text"
     if "ابعت لصاحبك" not in html.unescape(body):
         return False, "no share button on the post"
-    return True, "video, caption and share button all present"
+    return True, "text post, caption and share button all present"
 
 
 def main():
     dry = os.environ.get("DRY") == "yes" or "--dry" in sys.argv
-    today = daily.datetime.now(daily.CAIRO).strftime("%Y-%m-%d")
+    today = datetime.now(CAIRO).strftime("%Y-%m-%d")
     state = load(STATE, {"used": [], "last_post_date": "", "last_post_id": None})
     if state.get("last_post_date") == today and not dry and os.environ.get("FORCE") != "yes":
         print("already posted today:", state.get("last_post_id"))
@@ -95,27 +101,24 @@ def main():
     if not item:
         raise SystemExit("no question available")
     q = item["q"]
-    print("question:", q, flush=True)
-    video = question_video.build(q, work="/tmp/question_slot")
-    print("video:", video, round(daily.duration(video), 2), "s", flush=True)
-    if dry:
-        print("DRY: built, not posted")
-        return 0
     cap = caption_for(q)
-    # the file itself goes up as multipart, so curl does the send
     markup = share_markup(cap)
+    print("question:", q, flush=True)
+    print("text %d chars, button: %s" % (len(cap), SHARE_BTN), flush=True)
+    if dry:
+        print("--- caption ---\n" + cap, flush=True)
+        print("--- markup ---\n" + markup, flush=True)
+        print("DRY: built the text, posted nothing")
+        return 0
     open("/tmp/q_caption.txt", "w", encoding="utf-8").write(cap)
     open("/tmp/q_markup.json", "w", encoding="utf-8").write(markup)
     token = os.environ["TELEGRAM_BOT_TOKEN"]
     out = subprocess.run(["curl", "-s", "-X", "POST",
-                          "https://api.telegram.org/bot%s/sendVideo" % token,
+                          "https://api.telegram.org/bot%s/sendMessage" % token,
                           "-F", "chat_id=%s" % CHANNEL,
-                          "-F", "video=@%s" % video,
-                          "-F", "caption=</tmp/q_caption.txt",
+                          "-F", "text=</tmp/q_caption.txt",
                           "-F", "reply_markup=</tmp/q_markup.json",
-                          "-F", "supports_streaming=true",
-                          "-F", "width=720", "-F", "height=720",
-                          "-F", "duration=%d" % int(round(daily.duration(video)))],
+                          "-F", "disable_web_page_preview=true"],
                          capture_output=True, text=True)
     try:
         j = json.loads(out.stdout)
@@ -130,6 +133,7 @@ def main():
     state["used"] = (state.get("used") or []) + [q]
     state["last_post_date"] = today
     state["last_post_id"] = mid
+    state["last_post_kind"] = "text"
     save(STATE, state)
     if not ok:
         raise SystemExit("POSTED BUT VERIFY FAILED: " + note)

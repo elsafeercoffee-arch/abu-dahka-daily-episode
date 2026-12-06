@@ -89,7 +89,7 @@ def question_message(stage, url):
     the question told the owner the episode had not gone out, and the episode was fine."""
     head = ("سؤال اليوم ما نزلش." if stage == "run"
             else "سؤال اليوم ما نزلش. وقفت قبل ما تصرف أي حاجة.")
-    lines = [head, "الفيديو لسه ينفع ينزل النهاردة لو المشكلة اتحلت، والسؤال الجاي بكرة ٨:٣٠ الصبح."]
+    lines = [head, "البوست لسه ينفع ينزل النهاردة لو المشكلة اتحلت، والسؤال الجاي بكرة ٨:٣٠ الصبح."]
     if url:
         lines.append("اللوج: " + url)
     return "\n".join(lines)
