@@ -7,5 +7,11 @@
  "backup_used": [],
  "last_post_kind": "video",
  "voice_approved": true,
- "voice_stamp": "Charon|gemini-3.1-flash-tts-preview"
+ "voice_stamp": "Charon|gemini-3.1-flash-tts-preview",
+ "fail_dm": {
+  "date": "2026-12-06",
+  "stages": [
+   "render"
+  ]
+ }
 }

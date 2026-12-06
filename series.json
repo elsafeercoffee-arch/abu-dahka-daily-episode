@@ -91,5 +91,12 @@
   "seconds": "180",
   "decided_by": "owner on 2026-12-05",
   "tts": "chunked at ~150 words per request"
+ },
+ "last_failure": {
+  "date": "2026-12-06",
+  "stage": "render",
+  "reason": "الفيديو مش جاهز ومفيش نسخة فيديو جاهزة",
+  "minutes_left": 34,
+  "episode": 3
  }
 }
