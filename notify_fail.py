@@ -42,6 +42,11 @@ def hhmm(h, m):
 
 
 def send(text):
+    # The owner asked for no involvement with the channel at all, including its bot (Dec 6), so a
+    # failure alert is written to the run log instead of his phone. OWNER_DMS=on turns it back on.
+    if os.environ.get("OWNER_DMS", "off") != "on":
+        print("ALERT (logged, not sent to the owner):", text.replace("\n", " | "), flush=True)
+        return False
     tok = os.environ.get("TELEGRAM_BOT_TOKEN") or ""
     chat = os.environ.get("OWNER_ID") or "6062657045"
     if not tok:
