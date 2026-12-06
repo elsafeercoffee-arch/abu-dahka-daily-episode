@@ -87,10 +87,13 @@ def build(n=1, work="/tmp/jokebackup"):
     os.makedirs(BACKUP_DIR, exist_ok=True)
     made = []
     for i in range(n):
-        joke = jd.gen_joke() or jd.from_pool()
+        # text first: up to six written candidates, every text gate on each, and only a candidate
+        # that passed gets a TTS request. Never render-then-reject.
+        joke, seed = jd.gen_candidates(6)
         if not joke:
-            print("no joke from the writer, stopping", flush=True)
+            print("no candidate passed the text gates (%s), stopping" % seed, flush=True)
             break
+        print("rendering seed", seed, flush=True)
         w = os.path.join(work, "c%d" % i)
         os.makedirs(os.path.join(w, "c0"), exist_ok=True)
         files, _ = jc.speak_jokes([joke], w)

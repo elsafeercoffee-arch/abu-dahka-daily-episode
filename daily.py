@@ -618,10 +618,10 @@ def owner_commands(s):
         elif t.startswith("/status"):
             dm(f"الحالة: {'متوقف' if s['paused'] else 'شغال'} | آخر حلقة رقم {s['episode']} | آخر نشر {s['last_post_date'] or 'لسه'}")
 
-def _call(prompt, json_mode=False):
+def _call(prompt, json_mode=False, models=None):
     """Try each model in the chain; a per-day quota error on one model moves to the next."""
     last = None
-    for m in MODELS:
+    for m in (models or MODELS):
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{m}:generateContent"
         body = {"contents": [{"parts": [{"text": prompt}]}]}
         if json_mode:
@@ -645,8 +645,8 @@ def _call(prompt, json_mode=False):
             print("model", m, "failed", str(e)[:120], flush=True)
     raise last if last else RuntimeError("no model")
 
-def gemini(prompt):
-    return _call(prompt, json_mode=True)
+def gemini(prompt, models=None):
+    return _call(prompt, json_mode=True, models=models)
 
 def gemini_text_safe(prompt):
     return _call(prompt, json_mode=False)

@@ -106,57 +106,110 @@ def load_json(p, default):
         return default
 
 
-def _older_jokes(n=6):
-    """The last few jokes that aired, minus the newest two.
+# Each attempt gets its own shape and situation so the writer cannot land on the same setup
+# twice in a row. Text is cheap; a TTS request is not, so nothing is rendered until a candidate
+# has passed every text gate.
+SEEDS = [
+    ("بياع وشاري", "محل موبايلات"),
+    ("دكتور ومريض", "عيادة"),
+    ("مرات وجوزها", "الفطار"),
+    ("مدرس وطالب", "الفصل"),
+    ("جار وجار", "مكنسة الصبح"),
+    ("واحد وصاحبه", "الميكروباص"),
+    ("أب وابنه", "المصروف"),
+    ("واحد والكاشير", "السوبر ماركت"),
+    ("واحد ومراته", "فاتورة الكهربا"),
+    ("واحد في القهوة", "النت"),
+    ("واحد والبواب", "العمارة"),
+    ("بنت وأمها", "الموبايل"),
+]
 
-    The writer echoes whatever it is shown, and the refill runs minutes after a slot, so the
-    joke that just went out must never be in the list it is told to avoid: it copies the opening
-    instead of moving away from it. Only jokes older than the newest two are offered."""
+REFILL_MODELS = ["gemini-3.1-pro-preview", "gemini-3.5-flash", "gemini-3.5-flash-lite"]
+
+
+def _recent_jokes(n=4):
+    """The newest jokes that aired, newest first, to be named as forbidden.
+
+    Removing them from the list was not enough: the writer reproduced the 10:03 joke anyway. So
+    it is told plainly which jokes it must not come near."""
     import aired as _a
-    rows = [t for t, _w in _a.history() if t]
-    newest = []
+    out = []
     try:
         st = _a._read(_a.STATE, {})
         days = st.get("days") or {}
         for day in sorted(days)[-1:]:
-            newest += [e.get("joke") for e in days[day] if e.get("joke")]
-        newest += [r.get("joke") for r in _a._read(_a.AIRED, {}).get("jokes", []) if r.get("joke")]
+            out += [e.get("joke") for e in days[day] if e.get("joke")]
+        out += [r.get("joke") for r in _a._read(_a.AIRED, {}).get("jokes", []) if r.get("joke")]
     except Exception:
         pass
-    recent = [j for j in newest][-2:]
-    older = [t for t in rows if t not in recent]
-    return older[-n:]
+    seen, uniq = set(), []
+    for j in reversed(out):
+        if j not in seen:
+            seen.add(j)
+            uniq.append(j)
+    return uniq[:n]
+
+
+def _seed_line(shape, place):
+    return ("\n\nالمطلوب نكتة شكلها: %s في موقف %s. متفكرش في نفس الشكل ولا نفس الموقف اللي في "
+            "الأمثلة، وابعد عن أي حاجة قريبة منهم." % (shape, place))
+
+
+def _forbidden_block(jokes):
+    if not jokes:
+        return ""
+    return ("\n\nممنوع تماماً تكتب أي نكتة قريبة من دول، ولا نفس البداية ولا نفس الفكرة ولا نفس "
+            "القفلة (دي نكت اتقالت على القناة قريب جداً):\n" + "\n".join("- " + j[:110] for j in jokes))
+
+
+def gen_candidates(n=6, models=None):
+    """Up to n written candidates, each with a different seed, all text gates run on each one
+    before anything is spoken. Returns (joke, seed_label) for the first that passes."""
+    forbidden = _forbidden_block(_recent_jokes(4))
+    models = models or REFILL_MODELS
+    for i in range(n):
+        shape, place = SEEDS[i % len(SEEDS)]
+        seed_label = "%s/%s" % (shape, place)
+        prompt = PROMPT + _seed_line(shape, place) + forbidden
+        try:
+            raw = d.gemini(prompt, models=models)
+            joke = (json.loads(raw) or {}).get("joke", "").strip()
+        except Exception as e:
+            print("attempt %d seed=%s writer failed: %s" % (i + 1, seed_label, str(e)[:100]), flush=True)
+            continue
+        if not joke:
+            print("attempt %d seed=%s FAIL empty" % (i + 1, seed_label), flush=True)
+            continue
+        words = len(joke.split())
+        if not (14 <= words <= 32):
+            print("attempt %d seed=%s FAIL length %d words" % (i + 1, seed_label, words), flush=True)
+            continue
+        fok, fwhy = fusha.check(joke, label="النكتة")
+        if not fok:
+            print("attempt %d seed=%s FAIL fusha: %s" % (i + 1, seed_label, fwhy), flush=True)
+            continue
+        try:
+            import aired as _a
+            dup, _t, _sc, _w = _a.check(joke)
+        except Exception as e:
+            dup, _w = True, "repeat check failed: %s" % str(e)[:60]
+        if dup:
+            print("attempt %d seed=%s FAIL duplicate (%s)" % (i + 1, seed_label, _w or ""), flush=True)
+            continue
+        cok, cwhy = joke_is_clear(joke)
+        if not cok:
+            print("attempt %d seed=%s FAIL quality: %s" % (i + 1, seed_label, cwhy), flush=True)
+            continue
+        print("attempt %d seed=%s PASS: %s" % (i + 1, seed_label, joke), flush=True)
+        return joke, seed_label
+    return None, "no candidate passed the text gates"
 
 
 def gen_joke():
-    # the writer kept opening with a doctor; tell it what has already aired so it moves on
-    banned = ""
-    try:
-        seen = _older_jokes(6)
-        if seen:
-            banned = ("\n\nممنوع تكرار الموقف أو البداية دي، دي نكت اتقالت خلاص على القناة: "
-                      + " | ".join(x[:60] for x in seen))
-    except Exception:
-        banned = ""
-    for _ in range(3):
-        try:
-            raw = d.gemini(PROMPT + banned)
-            j = (json.loads(raw) or {}).get("joke", "").strip()
-        except Exception as e:
-            print("writer failed:", str(e)[:120], flush=True)
-            continue
-        if not j or not (14 <= len(j.split()) <= 32):     # lighter and shorter: the owner's bar
-            continue
-        fok, fwhy = fusha.check(j, label="النكتة")
-        if not fok:
-            print("writer returned fusha, retry:", fwhy, flush=True)
-            continue
-        cok, cwhy = joke_is_clear(j)
-        if not cok:
-            print("writer joke not clear, retry:", cwhy, flush=True)
-            continue
-        return j
-    return ""
+    """The slot's writer. Same candidate pipeline and the same gates as the refill, on the
+    everyday model chain rather than the stronger refill one."""
+    joke, _seed = gen_candidates(6, models=d.MODELS)
+    return joke
 
 
 def from_pool():
