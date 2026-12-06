@@ -94,9 +94,9 @@
  },
  "last_failure": {
   "date": "2026-12-06",
-  "stage": "script",
-  "reason": "الكتابة فشلت ومفيش نسخة احتياطية صالحة",
-  "minutes_left": -112,
+  "stage": "render",
+  "reason": "الفيديو مش جاهز ومفيش نسخة فيديو جاهزة",
+  "minutes_left": -119,
   "episode": 3
  }
 }
