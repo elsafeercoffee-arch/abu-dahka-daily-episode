@@ -422,6 +422,18 @@ def make(ep, n, workdir, gemini_key=""):
         raise RuntimeError("no images")
     while len(images) < 3:                     # repeat last image so the slideshow still moves
         images.append(images[-1])
+    # every picture is looked at before it is animated: post 66 went out with English speech
+    # bubbles because nothing did. Lettering on a raw still (the box and the watermark come later)
+    # means hold the episode, never publish a mangled bubble.
+    try:
+        import stillgate
+        images, gate_note = stillgate.gate(images, pool)
+        if gate_note:
+            raise RuntimeError("stills carry lettering, held before the render: " + gate_note)
+    except RuntimeError:
+        raise
+    except Exception as e:
+        print("  still gate skipped:", str(e)[:160], flush=True)
     segs = segments(ep, n)
     if os.environ.get("VOICES") == "on":
         import voices

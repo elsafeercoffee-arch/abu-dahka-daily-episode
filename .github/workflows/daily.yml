@@ -49,6 +49,7 @@ jobs:
           TTS_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/tts
           MEDIA: ${{ vars.MEDIA || 'off' }}   # flip with repo variable MEDIA=on (Settings > Secrets and variables > Actions > Variables)
           CHANNEL: "-1005761879850"   # the channel id, stable even when the username changes
+          VISION_URL: https://abu-dahka-question-clock.elsafeercoffee.workers.dev/vision
           OWNER_ID: "6062657045"
           FORCE: ${{ github.event.inputs.force }}
           RENDER_ONLY: ${{ github.event.inputs.render_only }}
@@ -69,6 +70,7 @@ jobs:
           IMAGE_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/image
           TTS_ENDPOINT: https://abu-dahka-bot.elsafeercoffee.workers.dev/tts
           CHANNEL: "-1005761879850"
+          VISION_URL: https://abu-dahka-question-clock.elsafeercoffee.workers.dev/vision
           OWNER_ID: "6062657045"
           FONTS_SRC: fonts
           VOICES: "on"

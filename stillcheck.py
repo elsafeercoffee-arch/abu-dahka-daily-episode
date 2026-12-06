@@ -6,36 +6,50 @@ The automated check runs on the worker's /vision route (Gemini). While that rout
 errors, the answer is "unknown", never "clean": an unverified new still then loses to a library
 still that a person has already looked at."""
 import base64
+import hashlib
 import json
 import os
 import urllib.request
 
 WORKER = os.environ.get("VISION_URL", "")          # e.g. https://abu-dahka-bot.<acct>.workers.dev/vision
 SECRET = os.environ.get("IMAGE_SECRET", "")
-PROMPT = ("Look at this cartoon still. Answer with JSON only: "
-          '{"lettering": true|false, "where": "short note"}. '
-          "lettering is true if the picture contains ANY drawn text, letters, digits or garbled "
-          "writing anywhere: speech bubbles, signs, shop signs, posters, plaques, screens, books or "
-          "papers with writing, clothing prints, number plates. Cartoon faces, hands and plain "
-          "decoration are not lettering. Text is never expected in this artwork, so anything that "
-          "looks like writing counts.")
+PROMPT = ("You are checking one cartoon still before it is used in an animation. Answer with "
+          'JSON only: {"lettering": true|false, "where": "short note"}.\n\n'
+          "lettering is TRUE only when the picture contains writing a viewer would notice and try to "
+          "read: speech bubbles, signs, shop signs, posters, plaques, screens or phones showing "
+          "characters, books or papers with writing, clothing prints, number plates, banners.\n\n"
+          "lettering is FALSE for everything else: cartoon faces, hands, bodies, plain decoration, "
+          "texture on objects (engraved marks on banknotes or coins, fabric patterns, wood grain), "
+          "tiny incidental squiggles that are not meant to be read.\n\n"
+          "Judge only what is drawn in the picture. Do not describe it. JSON only.")
+
+_SEEN = {}          # sha256 -> (ok, note), so one episode never pays twice for the same picture
 
 
-def check(path, timeout=45):
+def check(path, timeout=60):
     """(ok, note). ok is True (clean), False (lettering found), or None (could not check)."""
     if not WORKER:
         return None, "no vision route configured"
     try:
         with open(path, "rb") as f:
-            b64 = base64.b64encode(f.read()).decode()
+            raw_bytes = f.read()
+        digest = hashlib.sha256(raw_bytes).hexdigest()
+        if digest in _SEEN:
+            return _SEEN[digest]
+        b64 = base64.b64encode(raw_bytes).decode()
         body = json.dumps({"image": b64, "prompt": PROMPT, "secret": SECRET}).encode()
-        req = urllib.request.Request(WORKER, data=body, headers={"Content-Type": "application/json"})
+        req = urllib.request.Request(WORKER, data=body,
+                                     headers={"Content-Type": "application/json",
+                                              "User-Agent": "abu-dahka-stillcheck/1.0"})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             raw = json.load(r)
         txt = raw.get("text") or raw.get("result") or ""
         m = json.loads(txt[txt.find("{"): txt.rfind("}") + 1])
         if m.get("lettering") is True:
-            return False, "lettering: " + str(m.get("where") or "")[:80]
-        return True, "clean"
+            out = (False, "lettering: " + str(m.get("where") or "")[:80])
+        else:
+            out = (True, "clean")
+        _SEEN[digest] = out
+        return out
     except Exception as e:
         return None, "check failed: " + str(e)[:80]
