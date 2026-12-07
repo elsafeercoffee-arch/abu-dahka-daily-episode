@@ -1276,6 +1276,14 @@ def main():
     if not ep:
         ep = backup(s, n); used_backup = True
     if not ep:
+        # a finished, gate-passed prerender for this episode number carries its own script:
+        # use it rather than leaving the slot empty when the writer is rate-limited
+        pre = prerendered(n)
+        if pre and pre.get("ep"):
+            ep = pre["ep"]
+            used_backup = True
+            print("script failed: using the prerendered episode script", flush=True)
+    if not ep:
         fail_no_publish("script", "الكتابة فشلت ومفيش نسخة احتياطية صالحة", s, n)
         return
     # duplicate guard runs before anything is published, video or text: a repeat must not
