@@ -1,5 +1,5 @@
 {
- "last_slot": "2026-12-07-1530",
+ "last_slot": "2026-12-07-1830",
  "days": {
   "2026-12-05": [
    {
@@ -112,6 +112,15 @@
     "max_gap": 0.0,
     "message_id": 82,
     "link": "https://t.me/ai_architct/82"
+   },
+   {
+    "at": "16:34",
+    "joke": "واحد قال لمراته على الفطار: الفول ده ناقصه حاجة. قالت له: ناقصه إيه؟ قال لها: ناس تانية تاكله.",
+    "model": "gemini-3.1-flash-tts-preview",
+    "match": 0.86,
+    "max_gap": 0.0,
+    "message_id": 83,
+    "link": "https://t.me/ai_architct/83"
    }
   ]
  }
