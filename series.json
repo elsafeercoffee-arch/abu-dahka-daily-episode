@@ -41,7 +41,13 @@
    "source": "posted 2026-12-05 21:00 Cairo (fresh render); the runner's state commit failed on a pyc rebase conflict and is recorded here"
   }
  ],
- "gaps": [],
+ "gaps": [
+  {
+   "from": "2026-12-05",
+   "to": "2026-12-07",
+   "missed": 1
+  }
+ ],
  "backup_policy": "backup_0N.json is used only when its 'chain' field equals the episode number being written. Backups 02-05 are unaired but do not continue episode 1; they are skipped until rewritten. backup_01 was episode 1 itself and is retired to retired/.",
  "backups": {
   "retired": [
@@ -93,10 +99,10 @@
   "tts": "chunked at ~150 words per request"
  },
  "last_failure": {
-  "date": "2026-12-06",
-  "stage": "render",
-  "reason": "الفيديو مش جاهز ومفيش نسخة فيديو جاهزة",
-  "minutes_left": -119,
+  "date": "2026-12-07",
+  "stage": "script",
+  "reason": "الكتابة فشلت ومفيش نسخة احتياطية صالحة",
+  "minutes_left": 38,
   "episode": 3
  }
 }

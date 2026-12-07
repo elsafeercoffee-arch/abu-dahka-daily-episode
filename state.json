@@ -9,10 +9,8 @@
  "voice_approved": true,
  "voice_stamp": "Charon|gemini-3.1-flash-tts-preview",
  "fail_dm": {
-  "date": "2026-12-06",
+  "date": "2026-12-07",
   "stages": [
-   "render",
-   "video",
    "script"
   ]
  }
