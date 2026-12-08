@@ -1,5 +1,5 @@
 {
- "last_slot": "2026-12-08-1000",
+ "last_slot": "2026-12-08-1230",
  "days": {
   "2026-12-05": [
    {
@@ -141,6 +141,15 @@
     "max_gap": 0.0,
     "message_id": 88,
     "link": "https://t.me/ai_architct/88"
+   },
+   {
+    "at": "10:39",
+    "joke": "واحد دخل مطعم وقال للجرسون: الأكل هنا حلو؟ قال له: والله الناس بتاكل وبتقول حلو. قال له: طيب هاتلي الناس.",
+    "model": "gemini-3.1-flash-tts-preview",
+    "match": 0.94,
+    "max_gap": 0.0,
+    "message_id": 89,
+    "link": "https://t.me/ai_architct/89"
    }
   ]
  }
