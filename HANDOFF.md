@@ -181,3 +181,15 @@ The runner proved it with a real render and checked the frames before sending it
 ## Key 20 (added Dec 5 14:36 Cairo)
 
 `GEMINI_API_KEY_20` is set on worker `abu-dahka-bot` and the worker's chain now walks `GEMINI_API_KEY`..`_24` (patched and deployed 14:14 Cairo; all 28 pre-existing bindings kept). A missing binding is filtered out, so `_21`..`_24` cost nothing until the owner makes more accounts. Verified live 14:36: a one-word voice call on the approved model returned audio (TTS 200). Free tier, same per-project per-model per-day bucket as the others, resets around 10:00 Cairo. Nothing in the repo or the GitHub secrets needs changing for a new key: clip voice and images go through the worker.
+
+## Cron triggers lost and restored, Dec 8 08:30 Cairo
+
+Both channel workers came up on Dec 8 with no cron triggers at all: `abu-dahka-bot` (was `* * * * *`) and `abu-dahka-question-clock` (was `30 6 * * *`, `50 18 * * *`, `10 19 * * *`). The 08:30 question never dispatched; it was posted by hand at 08:41 (post 87). Cloudflare records no reason, but the account hit the 5-trigger free limit while ~40 other workers were deployed overnight, and any bulk deploy that rewrites schedules clears these two.
+
+Restored 08:44 Cairo with `PUT /accounts/{acct}/workers/scripts/{name}/schedules`. The body must be a JSON array of objects, `[{"cron":"* * * * *"}]`; a plain array of cron strings is rejected with error 10026. Because the account is at 5 of 5 triggers, `abu-dahka-question-clock` now runs one expression, `10,30,50 6,18,19 * * *` (9 fires a day; only 08:30, 20:50 and 21:10 Cairo match a branch). Holders now: bot 1, clock 1, gal-gallery 1, mon-monitor 2.
+
+If a slot goes silent, check the schedules first: an empty list is the tell. The 07:05 daily wake checks both workers before the day starts.
+
+## Episode 3 did not render on Dec 7, posted from the prerendered script
+
+The 20:20 run failed at the writer (Gemini text quota, 429) and every `backup_*.json` was written for episode 2, so nothing posted at 21:00. `daily.py` now falls back to `prerendered/ep0N.json` and uses its stored script when the writer fails (commit dd3c533). The re-dispatch posted episode 3 at 21:12 (post 85 plus the poll). A prerendered backup for the next episode number is what makes that fallback possible, so keep `prerender=yes` runs in the day when the quota allows.
