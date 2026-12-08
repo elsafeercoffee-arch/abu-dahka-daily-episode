@@ -1,5 +1,5 @@
 {
- "last_slot": "2026-12-08-1230",
+ "last_slot": "2026-12-08-1530",
  "days": {
   "2026-12-05": [
    {
@@ -150,6 +150,15 @@
     "max_gap": 0.0,
     "message_id": 89,
     "link": "https://t.me/ai_architct/89"
+   },
+   {
+    "at": "13:33",
+    "joke": "واحد بيقول لصاحبه: أنا بقيت بريّح دماغي. قال له: عملت إيه؟ قال له: سيبت التليفون في البيت ورجعت آخده بعد ساعتين.",
+    "model": "gemini-3.1-flash-tts-preview",
+    "match": 0.82,
+    "max_gap": 0.0,
+    "message_id": 90,
+    "link": "https://t.me/ai_architct/90"
    }
   ]
  }
