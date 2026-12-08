@@ -1,5 +1,5 @@
 {
- "last_slot": "2026-12-08-1830",
+ "last_slot": "2026-12-08-2030",
  "days": {
   "2026-12-05": [
    {
@@ -168,6 +168,15 @@
     "max_gap": 0.63,
     "message_id": 91,
     "link": "https://t.me/ai_architct/91"
+   },
+   {
+    "at": "18:36",
+    "joke": "واحد قال لجاره: الكلب بتاعك بينبح طول الليل. قال له: خلاص روح صالحه أنا مليش دعوة.",
+    "model": "gemini-3.1-flash-tts-preview",
+    "match": 0.86,
+    "max_gap": 0.0,
+    "message_id": 92,
+    "link": "https://t.me/ai_architct/92"
    }
   ]
  }
